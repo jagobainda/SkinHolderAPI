@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
 
@@ -6,10 +6,10 @@ namespace SkinHolderAPI.DataService.Users;
 
 public interface IUserDataService
 {
-    Task<User?> GetByEmailAsync(string username);
-    Task<User?> GetByIdAsync(int userId);
-    Task<bool> UpdatePasswordAsync(int userId, string newPasswordHash);
-    Task<bool> DeactivateUserAsync(int userId);
+    public Task<User?> GetByEmailAsync(string username);
+    public Task<User?> GetByIdAsync(int userId);
+    public Task<bool> UpdatePasswordAsync(int userId, string newPasswordHash);
+    public Task<bool> DeactivateUserAsync(int userId);
 }
 
 public class UserDataService(SkinHolderDbContext context, ILogger<UserDataService> logger) : IUserDataService

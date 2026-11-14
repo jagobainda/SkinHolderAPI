@@ -1,15 +1,15 @@
 using System.Collections.Concurrent;
-using System.Threading.Channels;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Globalization;
+using System.Threading.Channels;
 
 namespace SkinHolderAPI.Application.External;
 
 public interface ISteamPriceQueueService
 {
-    string EnqueueRequest(string marketHashName, string country = "ES", int currency = 3, int appId = 730);
-    SteamPriceTaskStatus? GetTaskStatus(string taskId);
+    public string EnqueueRequest(string marketHashName, string country = "ES", int currency = 3, int appId = 730);
+    public SteamPriceTaskStatus? GetTaskStatus(string taskId);
 }
 
 public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
@@ -21,7 +21,7 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
     private readonly CancellationTokenSource _cleanupCts;
     private readonly Task _cleanupTask;
     private const int TaskStatusExpirationMinutes = 10;
-    private const int MaxQueuedTasks = 10000; // Límite de seguridad
+    private const int MaxQueuedTasks = 10000; // LÃ­mite de seguridad
     private int _queuedCount = 0; // Cache del contador
 
     public SteamPriceQueueService(ILogger<SteamPriceQueueService> logger)
@@ -34,7 +34,7 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
 
         _taskStatuses = new ConcurrentDictionary<string, SteamPriceTaskStatus>();
         _logger = logger;
-        
+
         _cleanupTimer = new PeriodicTimer(TimeSpan.FromMinutes(5));
         _cleanupCts = new CancellationTokenSource();
         _cleanupTask = RunCleanupAsync(_cleanupCts.Token);
@@ -42,15 +42,15 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
 
     public string EnqueueRequest(string marketHashName, string country = "ES", int currency = 3, int appId = 730)
     {
-        // Protección contra sobrecarga
+        // ProtecciÃ³n contra sobrecarga
         if (_taskStatuses.Count >= MaxQueuedTasks)
         {
-            _logger.LogWarning("Cola llena. Rechazando petición para {ItemName}", marketHashName);
+            _logger.LogWarning("Cola llena. Rechazando peticiÃ³n para {ItemName}", marketHashName);
             throw new InvalidOperationException("Queue is full. Please try again later.");
         }
 
         var taskId = Guid.NewGuid().ToString();
-        
+
         _taskStatuses[taskId] = new SteamPriceTaskStatus
         {
             Status = "queued",
@@ -62,17 +62,14 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
 
         var request = new SteamPriceRequest(taskId, marketHashName, country, currency, appId);
         _queue.Writer.TryWrite(request);
-        
-        _logger.LogDebug("Encolada petición {TaskId} para {ItemName}. Cola actual: {QueueCount}", 
+
+        _logger.LogDebug("Encolada peticiÃ³n {TaskId} para {ItemName}. Cola actual: {QueueCount}",
             taskId, marketHashName, _queuedCount);
-        
+
         return taskId;
     }
 
-    public SteamPriceTaskStatus? GetTaskStatus(string taskId)
-    {
-        return _taskStatuses.TryGetValue(taskId, out var status) ? status : null;
-    }
+    public SteamPriceTaskStatus? GetTaskStatus(string taskId) => _taskStatuses.TryGetValue(taskId, out var status) ? status : null;
 
     internal ChannelReader<SteamPriceRequest> GetQueueReader() => _queue.Reader;
 
@@ -83,7 +80,7 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
         if (currentStatus.Status == "queued" && status != "queued") Interlocked.Decrement(ref _queuedCount);
 
         decimal? price = null;
-        
+
         if (!string.IsNullOrEmpty(result)) price = ExtractPriceFromJson(result);
 
         _taskStatuses[taskId] = currentStatus with
@@ -118,7 +115,7 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
     private void CleanupExpiredTasks()
     {
         var now = DateTime.UtcNow;
-        
+
         var expiredKeys = _taskStatuses
             .Where(kvp => (now - kvp.Value.CreatedAt).TotalMinutes > TaskStatusExpirationMinutes)
             .Select(kvp => kvp.Key)
@@ -129,7 +126,7 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
             if (_taskStatuses.TryRemove(key, out var removed))
             {
                 if (removed.Status == "queued") Interlocked.Decrement(ref _queuedCount);
-                
+
                 _logger.LogDebug("Limpiado taskStatus expirado: {TaskId}", key);
             }
         }
@@ -148,7 +145,7 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
             }
         }
 
-        if (expiredKeys.Count > 0 || stuckKeys.Count > 0) 
+        if (expiredKeys.Count > 0 || stuckKeys.Count > 0)
             _logger.LogInformation("Limpieza: {Expired} expirados, {Stuck} stuck. Total en memoria: {Total}", expiredKeys.Count, stuckKeys.Count, _taskStatuses.Count);
     }
 
@@ -180,7 +177,7 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
     {
         _cleanupCts?.Cancel();
         _cleanupTimer?.Dispose();
-        
+
         try
         {
             _cleanupTask?.Wait(TimeSpan.FromSeconds(5));
@@ -189,7 +186,7 @@ public class SteamPriceQueueService : ISteamPriceQueueService, IDisposable
         {
             // Expected during cancellation
         }
-        
+
         _cleanupCts?.Dispose();
         GC.SuppressFinalize(this);
     }

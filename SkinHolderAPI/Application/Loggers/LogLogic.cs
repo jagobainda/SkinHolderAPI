@@ -1,4 +1,4 @@
-﻿using SkinHolderAPI.DataService.Log;
+using SkinHolderAPI.DataService.Log;
 using SkinHolderAPI.DTOs.Loggers;
 using SkinHolderAPI.Models.Logs;
 
@@ -6,8 +6,8 @@ namespace SkinHolderAPI.Application.Loggers;
 
 public interface ILogLogic
 {
-    Task<bool> AddLogAsync(LoggerDto logger);
-    Task<bool> DeleteOldLogsAsync(DateTime cutoffDate);
+    public Task<bool> AddLogAsync(LoggerDto logger);
+    public Task<bool> DeleteOldLogsAsync(DateTime cutoffDate);
 }
 
 public class LogLogic(ILogDataService logDataService, ILogger<LogLogic> logger) : ILogLogic

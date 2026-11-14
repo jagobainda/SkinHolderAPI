@@ -1,4 +1,4 @@
-﻿using MapsterMapper;
+using MapsterMapper;
 using SkinHolderAPI.Application.Login;
 using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.Users;
@@ -11,10 +11,10 @@ namespace SkinHolderAPI.Application.Users;
 
 public interface IUserLogic
 {
-    Task<LoginResultDto?> LoginAsync(LoginDto loginDto);
-    Task<UserInfoDto?> GetUserInfoAsync(int userId);
-    Task<(bool Success, string? ErrorMessage)> ChangePasswordAsync(int userId, ChangePasswordDto dto);
-    Task<(bool Success, string? ErrorMessage)> DeleteAccountAsync(int userId, DeleteAccountDto dto);
+    public Task<LoginResultDto?> LoginAsync(LoginDto loginDto);
+    public Task<UserInfoDto?> GetUserInfoAsync(int userId);
+    public Task<(bool Success, string? ErrorMessage)> ChangePasswordAsync(int userId, ChangePasswordDto dto);
+    public Task<(bool Success, string? ErrorMessage)> DeleteAccountAsync(int userId, DeleteAccountDto dto);
 }
 
 public class UserLogic(IUserDataService userDataService, ITokenLogic tokenLogic, IConfiguration config, IMapper mapper, ILogger<UserLogic> logger) : BaseLogic(mapper, config, logger), IUserLogic

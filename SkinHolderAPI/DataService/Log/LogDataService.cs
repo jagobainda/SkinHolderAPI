@@ -1,12 +1,12 @@
-﻿using SkinHolderAPI.DataService.Contexts;
+using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models.Logs;
 
 namespace SkinHolderAPI.DataService.Log;
 
 public interface ILogDataService
 {
-    Task<bool> AddLogAsync(Logger logger);
-    Task<bool> DeleteOldLogsAsync(DateTime cutoffDate);
+    public Task<bool> AddLogAsync(Logger logger);
+    public Task<bool> DeleteOldLogsAsync(DateTime cutoffDate);
 }
 
 public class LogDataService(SkinHolderLogDbContext dbContext, ILogger<LogDataService> logger) : ILogDataService

@@ -1,4 +1,4 @@
-﻿using MapsterMapper;
+using MapsterMapper;
 
 namespace SkinHolderAPI.Application.Shared;
 

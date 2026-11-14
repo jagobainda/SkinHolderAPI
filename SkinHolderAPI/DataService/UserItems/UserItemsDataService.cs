@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using SkinHolderAPI.Application.Loggers;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
@@ -6,12 +6,12 @@ using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.DataService.UserItems;
 
-public interface IUserItemsDataService 
-{ 
-    Task<List<Useritem>?> GetUserItemsAsync(int userId); 
-    Task<bool> CreateUserItemAsync(Useritem userItem); 
-    Task<bool> UpdateUserItemAsync(long userItemId, int cantidad); 
-    Task<bool> DeleteUserItemAsync(long userItemId); 
+public interface IUserItemsDataService
+{
+    public Task<List<Useritem>?> GetUserItemsAsync(int userId);
+    public Task<bool> CreateUserItemAsync(Useritem userItem);
+    public Task<bool> UpdateUserItemAsync(long userItemId, int cantidad);
+    public Task<bool> DeleteUserItemAsync(long userItemId);
 }
 
 public class UserItemsDataService(SkinHolderDbContext context, ILogLogic logLogic, ILogger<UserItemsDataService> logger) : IUserItemsDataService
@@ -28,8 +28,8 @@ public class UserItemsDataService(SkinHolderDbContext context, ILogLogic logLogi
         }
         catch (Exception ex)
         {
-            var fullMessage = ex.InnerException != null 
-                ? $"{ex.Message} --> Inner: {ex.InnerException.Message}" 
+            var fullMessage = ex.InnerException != null
+                ? $"{ex.Message} --> Inner: {ex.InnerException.Message}"
                 : ex.Message;
             _logger.LogError(ex, "Error en {MethodName} para userId={UserId}", methodName, userId);
             await _logLogic.AddLogAsync(
@@ -44,9 +44,7 @@ public class UserItemsDataService(SkinHolderDbContext context, ILogLogic logLogi
         }
     }
 
-    public async Task<List<Useritem>?> GetUserItemsAsync(int userId)
-    {
-        return await SafeExecuteAsync(
+    public async Task<List<Useritem>?> GetUserItemsAsync(int userId) => await SafeExecuteAsync(
             async () => await _context.Useritems
                                       .Where(ui => ui.Userid == userId)
                                       .Include(ui => ui.Item)
@@ -54,7 +52,6 @@ public class UserItemsDataService(SkinHolderDbContext context, ILogLogic logLogi
             nameof(GetUserItemsAsync),
             userId
         );
-    }
 
     public async Task<bool> CreateUserItemAsync(Useritem userItem)
     {
@@ -78,33 +75,27 @@ public class UserItemsDataService(SkinHolderDbContext context, ILogLogic logLogi
         }, nameof(CreateUserItemAsync), userItem.Userid);
     }
 
-    public async Task<bool> UpdateUserItemAsync(long userItemId, int cantidad)
-    {
-        return await SafeExecuteAsync(async () =>
-        {
-            var userItem = await _context.Useritems.FirstOrDefaultAsync(ui => ui.Useritemid == userItemId);
+    public async Task<bool> UpdateUserItemAsync(long userItemId, int cantidad) => await SafeExecuteAsync(async () =>
+                                                                                       {
+                                                                                           var userItem = await _context.Useritems.FirstOrDefaultAsync(ui => ui.Useritemid == userItemId);
 
-            if (userItem == null) return false;
+                                                                                           if (userItem == null) return false;
 
-            userItem.Cantidad = cantidad;
-            _context.Useritems.Update(userItem);
+                                                                                           userItem.Cantidad = cantidad;
+                                                                                           _context.Useritems.Update(userItem);
 
-            await _context.SaveChangesAsync();
-            return true;
-        }, nameof(UpdateUserItemAsync));
-    }
+                                                                                           await _context.SaveChangesAsync();
+                                                                                           return true;
+                                                                                       }, nameof(UpdateUserItemAsync));
 
-    public async Task<bool> DeleteUserItemAsync(long userItemId)
-    {
-        return await SafeExecuteAsync(async () =>
-        {
-            var userItem = await _context.Useritems.FirstOrDefaultAsync(ui => ui.Useritemid == userItemId);
+    public async Task<bool> DeleteUserItemAsync(long userItemId) => await SafeExecuteAsync(async () =>
+                                                                         {
+                                                                             var userItem = await _context.Useritems.FirstOrDefaultAsync(ui => ui.Useritemid == userItemId);
 
-            if (userItem == null) return false;
+                                                                             if (userItem == null) return false;
 
-            _context.Useritems.Remove(userItem);
-            await _context.SaveChangesAsync();
-            return true;
-        }, nameof(DeleteUserItemAsync));
-    }
+                                                                             _context.Useritems.Remove(userItem);
+                                                                             await _context.SaveChangesAsync();
+                                                                             return true;
+                                                                         }, nameof(DeleteUserItemAsync));
 }

@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc.Filters;
+using Microsoft.AspNetCore.Mvc.Filters;
 using SkinHolderAPI.Application.Security;
 
 namespace SkinHolderAPI.Attributes;

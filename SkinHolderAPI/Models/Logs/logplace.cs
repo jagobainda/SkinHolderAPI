@@ -1,6 +1,3 @@
-﻿using System;
-using System.Collections.Generic;
-
 namespace SkinHolderAPI.Models.Logs;
 
 public partial class Logplace

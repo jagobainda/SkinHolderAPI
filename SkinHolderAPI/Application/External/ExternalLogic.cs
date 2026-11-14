@@ -7,12 +7,12 @@ namespace SkinHolderAPI.Application.External;
 
 public interface IExternalLogic
 {
-    Task<string> GetPlayerInfoAsync(string playerId);
-    Task<(string, string)> GetFaceitPlayerDataAsync(string steamId);
-    Task<string> GetFaceitPlayerStatsAsync(string playerId, string game);
-    Task<string> GetFaceitBansAsync(string playerId);
-    Task<ExtensionUsageDto?> GetExtensionUsageAsync();
-    Task<string> GetGamerPayPricesAsync();
+    public Task<string> GetPlayerInfoAsync(string playerId);
+    public Task<(string, string)> GetFaceitPlayerDataAsync(string steamId);
+    public Task<string> GetFaceitPlayerStatsAsync(string playerId, string game);
+    public Task<string> GetFaceitBansAsync(string playerId);
+    public Task<ExtensionUsageDto?> GetExtensionUsageAsync();
+    public Task<string> GetGamerPayPricesAsync();
 }
 
 public class ExternalLogic(ILogLogic logLogic, IConfiguration configuration, IExternalDataService externalDataService, ILogger<ExternalLogic> logger) : IExternalLogic

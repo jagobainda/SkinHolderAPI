@@ -1,4 +1,4 @@
-﻿using MapsterMapper;
+using MapsterMapper;
 using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.UserItems;
 using SkinHolderAPI.DTOs.UserItemsDto;
@@ -8,9 +8,9 @@ namespace SkinHolderAPI.Application.UserItems;
 
 public interface IUserItemsLogic
 {
-    Task<List<UserItemDto>> GetUserItemsAsync(int userId);
-    Task<bool> CreateUserItemAsync(UserItemDto userItemDto);
-    Task<bool> UpdateUserItemAsync(UserItemDto userItemDto);
+    public Task<List<UserItemDto>> GetUserItemsAsync(int userId);
+    public Task<bool> CreateUserItemAsync(UserItemDto userItemDto);
+    public Task<bool> UpdateUserItemAsync(UserItemDto userItemDto);
 }
 
 public class UserItemsLogic(IUserItemsDataService userItemsDataService, IMapper mapper, IConfiguration config, ILogger<UserItemsLogic> logger) : BaseLogic(mapper, config, logger), IUserItemsLogic

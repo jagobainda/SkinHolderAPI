@@ -1,4 +1,4 @@
-﻿using Mapster;
+using Mapster;
 using MapsterMapper;
 using SkinHolderAPI.Application.Apis;
 using SkinHolderAPI.Application.Background;

@@ -1,4 +1,4 @@
-﻿using SkinHolderAPI.Application.Loggers;
+using SkinHolderAPI.Application.Loggers;
 using SkinHolderAPI.DTOs.ApiQuery;
 using SkinHolderAPI.Utils;
 using System.Text.Json;
@@ -7,8 +7,8 @@ namespace SkinHolderAPI.DataService.Apis;
 
 public interface IApiQueryDataService
 {
-    Task<List<GamerPayItemDto>> GetGamerPayItemPricesAsync(List<string> itemNames);
-    Task<List<CSFloatItemDto>> GetCSFloatItemPricesAsync(List<string> marketHashNames, string[] apiKeys);
+    public Task<List<GamerPayItemDto>> GetGamerPayItemPricesAsync(List<string> itemNames);
+    public Task<List<CSFloatItemDto>> GetCSFloatItemPricesAsync(List<string> marketHashNames, string[] apiKeys);
 }
 
 public class ApiQueryDataService(ILogLogic logLogic, ILogger<ApiQueryDataService> logger) : IApiQueryDataService
@@ -84,7 +84,7 @@ public class ApiQueryDataService(ILogLogic logLogic, ILogger<ApiQueryDataService
 
             using var client = new HttpClient();
             List<CSFloatItemDto> items = [];
-            int currentKeyIndex = 0;
+            var currentKeyIndex = 0;
 
             foreach (var marketHashName in marketHashNames)
             {

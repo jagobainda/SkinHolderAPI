@@ -1,4 +1,4 @@
-﻿using MapsterMapper;
+using MapsterMapper;
 using Microsoft.IdentityModel.Tokens;
 using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.Models;
@@ -10,7 +10,7 @@ namespace SkinHolderAPI.Application.Login;
 
 public interface ITokenLogic
 {
-    string GenerateToken(User user);
+    public string GenerateToken(User user);
 }
 
 public class TokenLogic(IMapper mapper, IConfiguration config, ILogger<TokenLogic> logger) : BaseLogic(mapper, config, logger), ITokenLogic

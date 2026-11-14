@@ -1,4 +1,4 @@
-﻿using MapsterMapper;
+using MapsterMapper;
 using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.Registros;
 using SkinHolderAPI.DTOs.Registros;
@@ -8,12 +8,12 @@ namespace SkinHolderAPI.Application.Registros;
 
 public interface IRegistrosLogic
 {
-    Task<List<RegistroDto>> GetRegistrosAsync(int userId);
-    Task<RegistroDto?> GetRegistroAsync(long registroId);
-    Task<RegistroDto?> GetLastRegistroAsync(int userId);
-    Task<long> CreateRegistroAsync(RegistroDto registroDto);
-    Task<bool> DeleteRegistroAsync(long registroId);
-    Task<RegistroVarianceStatsDto?> GetVarianceStatsAsync(int userId);
+    public Task<List<RegistroDto>> GetRegistrosAsync(int userId);
+    public Task<RegistroDto?> GetRegistroAsync(long registroId);
+    public Task<RegistroDto?> GetLastRegistroAsync(int userId);
+    public Task<long> CreateRegistroAsync(RegistroDto registroDto);
+    public Task<bool> DeleteRegistroAsync(long registroId);
+    public Task<RegistroVarianceStatsDto?> GetVarianceStatsAsync(int userId);
 }
 
 public class RegistrosLogic(IRegistrosDataService registrosDataService, IMapper mapper, IConfiguration config, ILogger<RegistrosLogic> logger) : BaseLogic(mapper, config, logger), IRegistrosLogic
@@ -170,9 +170,9 @@ public class RegistrosLogic(IRegistrosDataService registrosDataService, IMapper 
             var current = sorted[0];
             var now = DateTime.Now;
 
-            DateTime weekAgo = now.AddDays(-7);
-            DateTime monthAgo = now.AddMonths(-1);
-            DateTime yearAgo = now.AddYears(-1);
+            var weekAgo = now.AddDays(-7);
+            var monthAgo = now.AddMonths(-1);
+            var yearAgo = now.AddYears(-1);
 
             Registro? week = null;
             Registro? month = null;

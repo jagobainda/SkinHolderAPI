@@ -26,21 +26,21 @@ public class SteamPriceWorker(IServiceProvider serviceProvider, ILogger<SteamPri
             try
             {
                 await _rateLimiter.WaitAsync(stoppingToken);
-                
-                _logger.LogDebug("Procesando petición de Steam para: {MarketHashName}", request.MarketHashName);
-                
+
+                _logger.LogDebug("Procesando peticiÃ³n de Steam para: {MarketHashName}", request.MarketHashName);
+
                 queueService.UpdateTaskStatus(request.RequestId, "processing");
-                
+
                 var result = await FetchSteamPriceAsync(request, stoppingToken);
-                
+
                 if (string.IsNullOrEmpty(result)) queueService.UpdateTaskStatus(request.RequestId, "failed", error: "No data returned from Steam API");
                 else queueService.UpdateTaskStatus(request.RequestId, "completed", result: result);
-                
-                _logger.LogDebug("Petición completada: {MarketHashName} - Queue size: {QueueSize}", request.MarketHashName, queueService.GetQueueCount());
+
+                _logger.LogDebug("PeticiÃ³n completada: {MarketHashName} - Queue size: {QueueSize}", request.MarketHashName, queueService.GetQueueCount());
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error procesando petición de Steam: {MarketHashName}", request.MarketHashName);
+                _logger.LogError(ex, "Error procesando peticiÃ³n de Steam: {MarketHashName}", request.MarketHashName);
                 queueService.UpdateTaskStatus(request.RequestId, "failed", error: ex.Message);
             }
         }
@@ -53,10 +53,10 @@ public class SteamPriceWorker(IServiceProvider serviceProvider, ILogger<SteamPri
         try
         {
             var response = await _httpClient.GetAsync(url, cancellationToken);
-            
+
             if (response.IsSuccessStatusCode) return await response.Content.ReadAsStringAsync(cancellationToken);
-            
-            _logger.LogWarning("Steam API respondió con {StatusCode} para {Item}", response.StatusCode, request.MarketHashName);
+
+            _logger.LogWarning("Steam API respondiÃ³ con {StatusCode} para {Item}", response.StatusCode, request.MarketHashName);
             return string.Empty;
         }
         catch (HttpRequestException ex)
@@ -75,14 +75,14 @@ public class SteamPriceWorker(IServiceProvider serviceProvider, ILogger<SteamPri
     {
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, _resetCts.Token);
         using var resetTimer = new PeriodicTimer(TimeSpan.FromMinutes(1));
-        
+
         try
         {
             while (await resetTimer.WaitForNextTickAsync(linkedCts.Token))
             {
                 var currentCount = _rateLimiter.CurrentCount;
                 var toRelease = MaxRequestsPerMinute - currentCount;
-                
+
                 if (toRelease > 0 && toRelease <= MaxRequestsPerMinute)
                 {
                     try
@@ -92,7 +92,7 @@ public class SteamPriceWorker(IServiceProvider serviceProvider, ILogger<SteamPri
                     }
                     catch (SemaphoreFullException)
                     {
-                        _logger.LogDebug("Rate limiter ya está al máximo");
+                        _logger.LogDebug("Rate limiter ya estÃ¡ al mÃ¡ximo");
                     }
                 }
             }

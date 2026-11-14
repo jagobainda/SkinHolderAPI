@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SkinHolderAPI.Application.UserItems;
 using SkinHolderAPI.Attributes;
@@ -22,7 +22,7 @@ public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBas
 
         var userItems = await _userItemsLogic.GetUserItemsAsync(userId);
 
-        if (userItems.Count == 0) return NotFound("No user items found."); 
+        if (userItems.Count == 0) return NotFound("No user items found.");
 
         return Ok(userItems);
     }
@@ -40,7 +40,7 @@ public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBas
         if (userItem.Cantidad < 1) return BadRequest("Cantidad must be at least 1.");
 
         var success = await _userItemsLogic.CreateUserItemAsync(userItem);
-        
+
         return success ? Ok("User item created successfully.") : BadRequest("Failed to create user item.");
     }
 

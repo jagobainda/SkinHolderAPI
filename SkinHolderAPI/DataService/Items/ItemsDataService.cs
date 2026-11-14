@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
 
@@ -6,7 +6,7 @@ namespace SkinHolderAPI.DataService.Items;
 
 public interface IItemsDataService
 {
-    Task<List<Item>?> GetItemsAsync();
+    public Task<List<Item>?> GetItemsAsync();
 }
 
 public class ItemsDataService(SkinHolderDbContext context, ILogger<ItemsDataService> logger) : IItemsDataService

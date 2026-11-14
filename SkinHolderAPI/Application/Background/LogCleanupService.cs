@@ -1,4 +1,4 @@
-﻿using SkinHolderAPI.Application.Loggers;
+using SkinHolderAPI.Application.Loggers;
 
 namespace SkinHolderAPI.Application.Background;
 
@@ -10,23 +10,23 @@ public class LogCleanupService(IServiceScopeFactory scopeFactory, ILogger<LogCle
         {
             var now = DateTime.UtcNow;
             var spainTime = TimeZoneInfo.ConvertTimeFromUtc(now, TimeZoneInfo.FindSystemTimeZoneById("Romance Standard Time"));
-            
+
             DateTime nextMonday;
             var daysUntilMonday = ((int)DayOfWeek.Monday - (int)spainTime.DayOfWeek + 7) % 7;
 
             if (daysUntilMonday == 0) nextMonday = spainTime.TimeOfDay < new TimeSpan(4, 30, 0) ? spainTime.Date : spainTime.Date.AddDays(7);
             else nextMonday = spainTime.Date.AddDays(daysUntilMonday);
-            
+
             var targetTime = nextMonday.Add(new TimeSpan(4, 30, 0));
             var targetTimeUtc = TimeZoneInfo.ConvertTimeToUtc(targetTime, TimeZoneInfo.FindSystemTimeZoneById("Romance Standard Time"));
-            
+
             var delay = targetTimeUtc - now;
-            
+
             if (delay.TotalSeconds > 0)
             {
-                logger.LogInformation("Next log cleanup scheduled for {TargetTime} (Spain time). Waiting {Hours}h {Minutes}m", 
+                logger.LogInformation("Next log cleanup scheduled for {TargetTime} (Spain time). Waiting {Hours}h {Minutes}m",
                     targetTime, delay.Hours + (delay.Days * 24), delay.Minutes);
-                
+
                 await Task.Delay(delay, stoppingToken);
             }
 

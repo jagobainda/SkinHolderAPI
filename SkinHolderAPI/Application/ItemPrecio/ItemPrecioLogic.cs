@@ -1,4 +1,4 @@
-﻿using MapsterMapper;
+using MapsterMapper;
 using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.ItemPrecio;
 using SkinHolderAPI.DTOs.ItemPrecio;
@@ -8,9 +8,9 @@ namespace SkinHolderAPI.Application.ItemPrecio;
 
 public interface IItemPrecioLogic
 {
-    Task<List<ItemPrecioDto>> GetItemPreciosAsync(long registroId);
-    Task<bool> CreateItemPreciosAsync(List<ItemPrecioDto> itemPreciosDto);
-    Task<bool> DeleteItemPreciosAsync(long registroId);
+    public Task<List<ItemPrecioDto>> GetItemPreciosAsync(long registroId);
+    public Task<bool> CreateItemPreciosAsync(List<ItemPrecioDto> itemPreciosDto);
+    public Task<bool> DeleteItemPreciosAsync(long registroId);
 }
 
 public class ItemPrecioLogic(IItemPrecioDataService itemPrecioDataService, IMapper mapper, IConfiguration config, ILogger<ItemPrecioLogic> logger) : BaseLogic(mapper, config, logger), IItemPrecioLogic

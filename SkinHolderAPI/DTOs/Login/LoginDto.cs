@@ -1,4 +1,4 @@
-﻿namespace SkinHolderAPI.DTOs.Login;
+namespace SkinHolderAPI.DTOs.Login;
 
 public class LoginDto
 {

@@ -1,4 +1,4 @@
-﻿using SkinHolderAPI.Application.Loggers;
+using SkinHolderAPI.Application.Loggers;
 
 namespace SkinHolderAPI.DTOs.Loggers;
 

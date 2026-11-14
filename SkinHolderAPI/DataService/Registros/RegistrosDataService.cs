@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using SkinHolderAPI.Application.Loggers;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
@@ -8,11 +8,11 @@ namespace SkinHolderAPI.DataService.Registros;
 
 public interface IRegistrosDataService
 {
-    Task<List<Registro>?> GetRegistrosAsync(int userId);
-    Task<Registro?> GetRegistroAsync(long registroId);
-    Task<Registro?> GetLastRegistroAsync(int userId);
-    Task<long> CreateRegistroAsync(Registro registro);
-    Task<bool> DeleteRegistroAsync(Registro registro);
+    public Task<List<Registro>?> GetRegistrosAsync(int userId);
+    public Task<Registro?> GetRegistroAsync(long registroId);
+    public Task<Registro?> GetLastRegistroAsync(int userId);
+    public Task<long> CreateRegistroAsync(Registro registro);
+    public Task<bool> DeleteRegistroAsync(Registro registro);
 }
 
 public class RegistrosDataService(SkinHolderDbContext context, ILogLogic logLogic, ILogger<RegistrosDataService> logger) : IRegistrosDataService
@@ -42,27 +42,19 @@ public class RegistrosDataService(SkinHolderDbContext context, ILogLogic logLogi
         }
     }
 
-    public async Task<List<Registro>?> GetRegistrosAsync(int userId)
-    {
-        return await SafeExecuteAsync(
+    public async Task<List<Registro>?> GetRegistrosAsync(int userId) => await SafeExecuteAsync(
             async () => await _context.Registros.Where(r => r.Userid == userId).ToListAsync(),
             nameof(GetRegistrosAsync),
             userId
         );
-    }
 
-    public async Task<Registro?> GetRegistroAsync(long registroId)
-    {
-        return await SafeExecuteAsync(
+    public async Task<Registro?> GetRegistroAsync(long registroId) => await SafeExecuteAsync(
             async () => await _context.Registros.Include(r => r.Itemprecios)
                                     .FirstOrDefaultAsync(r => r.Registroid == registroId),
             nameof(GetRegistroAsync)
         );
-    }
 
-    public async Task<Registro?> GetLastRegistroAsync(int userId)
-    {
-        return await SafeExecuteAsync(
+    public async Task<Registro?> GetLastRegistroAsync(int userId) => await SafeExecuteAsync(
             async () => await _context.Registros
                           .Where(r => r.Userid == userId)
                           .OrderByDescending(r => r.Fechahora)
@@ -70,7 +62,6 @@ public class RegistrosDataService(SkinHolderDbContext context, ILogLogic logLogi
             nameof(GetLastRegistroAsync),
             userId
         );
-    }
 
     public async Task<long> CreateRegistroAsync(Registro registro)
     {

@@ -1,4 +1,4 @@
-﻿using MapsterMapper;
+using MapsterMapper;
 using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.Items;
 using SkinHolderAPI.DTOs.Items;
@@ -7,7 +7,7 @@ namespace SkinHolderAPI.Application.Items;
 
 public interface IItemsLogic
 {
-    Task<List<ItemDto>> GetItemsAsync();
+    public Task<List<ItemDto>> GetItemsAsync();
 }
 
 public class ItemsLogic(IItemsDataService itemsDataService, IMapper mapper, IConfiguration config, ILogger<ItemsLogic> logger) : BaseLogic(mapper, config, logger), IItemsLogic

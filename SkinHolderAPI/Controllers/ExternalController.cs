@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SkinHolderAPI.Application.External;
 using SkinHolderAPI.Attributes;
@@ -90,7 +90,7 @@ public class ExternalController(ISteamPriceQueueService steamPriceQueueService, 
         if (string.IsNullOrWhiteSpace(steamHashName) || steamHashName.Length > 300) return BadRequest("Invalid steam hash name.");
 
         var taskId = _steamPriceQueueService.EnqueueRequest(steamHashName);
-        
+
         return Accepted(new { taskId, status = "queued", message = "Request queued for processing" });
     }
 
@@ -99,9 +99,9 @@ public class ExternalController(ISteamPriceQueueService steamPriceQueueService, 
     public IActionResult GetSteamPriceStatus(string taskId)
     {
         var status = _steamPriceQueueService.GetTaskStatus(taskId);
-        
+
         if (status == null) return NotFound(new { error = "Task not found or expired" });
-        
+
         return Ok(status);
     }
 

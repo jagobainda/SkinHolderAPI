@@ -1,10 +1,10 @@
-﻿using System.Collections.Concurrent;
+using System.Collections.Concurrent;
 
 namespace SkinHolderAPI.Application.Security;
 
 public interface IRateLimitLogic
 {
-    Task<bool> IsAllowedAsync(string key, int limit);
+    public Task<bool> IsAllowedAsync(string key, int limit);
 }
 
 public class RateLimitLogic(ILogger<RateLimitLogic> logger) : IRateLimitLogic

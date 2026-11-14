@@ -1,4 +1,4 @@
-﻿namespace SkinHolderAPI.DTOs.Items;
+namespace SkinHolderAPI.DTOs.Items;
 
 public class ItemDto
 {

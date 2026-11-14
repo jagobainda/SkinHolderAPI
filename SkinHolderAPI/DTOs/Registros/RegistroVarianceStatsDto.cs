@@ -1,4 +1,4 @@
-﻿namespace SkinHolderAPI.DTOs.Registros;
+namespace SkinHolderAPI.DTOs.Registros;
 
 public class RegistroVarianceStatsDto
 {

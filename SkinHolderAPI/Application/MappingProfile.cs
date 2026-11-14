@@ -1,4 +1,4 @@
-﻿using Mapster;
+using Mapster;
 using SkinHolderAPI.DTOs.ItemPrecio;
 using SkinHolderAPI.DTOs.Items;
 using SkinHolderAPI.DTOs.Login;

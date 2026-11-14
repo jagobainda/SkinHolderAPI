@@ -1,4 +1,4 @@
-﻿namespace SkinHolderAPI.DTOs.ApiQuery;
+namespace SkinHolderAPI.DTOs.ApiQuery;
 
 public class CSFloatItemDto
 {

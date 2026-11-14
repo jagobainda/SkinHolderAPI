@@ -1,4 +1,4 @@
-﻿using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models.Logs;
 
@@ -6,7 +6,7 @@ namespace SkinHolderAPI.DataService.External;
 
 public interface IExternalDataService
 {
-    Task<List<Logger>> GetExtensionUsageAsync();
+    public Task<List<Logger>> GetExtensionUsageAsync();
 }
 
 public class ExternalDataService(SkinHolderLogDbContext context, ILogger<ExternalDataService> logger) : IExternalDataService

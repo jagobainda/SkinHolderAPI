@@ -1,4 +1,4 @@
-﻿using MapsterMapper;
+using MapsterMapper;
 using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.Apis;
 using SkinHolderAPI.DTOs.ApiQuery;
@@ -7,8 +7,8 @@ namespace SkinHolderAPI.Application.Apis;
 
 public interface IApiQueryLogic
 {
-    Task<List<GamerPayItemDto>> GetGamerPayItemPricesAsync(List<string> itemNames);
-    Task<List<CSFloatItemDto>> GetCSFloatItemPricesAsync(List<string> marketHashNames);
+    public Task<List<GamerPayItemDto>> GetGamerPayItemPricesAsync(List<string> itemNames);
+    public Task<List<CSFloatItemDto>> GetCSFloatItemPricesAsync(List<string> marketHashNames);
 }
 
 public class ApiQueryLogic(IApiQueryDataService apiQueryDataService, IMapper mapper, IConfiguration config, ILogger<ApiQueryLogic> logger) : BaseLogic(mapper, config, logger), IApiQueryLogic

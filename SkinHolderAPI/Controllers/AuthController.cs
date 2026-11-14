@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SkinHolderAPI.Application.Users;
 using SkinHolderAPI.Attributes;
@@ -29,22 +29,17 @@ public class AuthController(IUserLogic userLogic) : ControllerBase
 
     [HttpGet("validate")]
     [Limit(20)]
-    public IActionResult ValidateToken()
+    public IActionResult ValidateToken() => Ok(new
     {
-        return Ok(new
-        {
-            valid = true,
-            userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value,
-            username = User.FindFirst(ClaimTypes.Name)?.Value
-        });
-    }
+        valid = true,
+        userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value,
+        username = User.FindFirst(ClaimTypes.Name)?.Value
+    });
 
     [HttpPost("requestAccess")]
     [Limit(1)]
     [AllowAnonymous]
-    public IActionResult RequestAccess([FromBody] string email)
-    {
+    public IActionResult RequestAccess([FromBody] string email) =>
         // TODO: Implement access request logic
-        return Ok();
-    }
+        Ok();
 }
