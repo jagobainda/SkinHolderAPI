@@ -1,0 +1,20 @@
+version: 2
+updates:
+    # Dependencias NuGet del proyecto (EF Core, MySql.EntityFrameworkCore, JwtBearer, Swashbuckle, Mapster...)
+    - package-ecosystem: nuget
+      directory: /
+      schedule:
+          interval: weekly
+      open-pull-requests-limit: 10
+      groups:
+          # Agrupa las actualizaciones menores/patch en un solo PR para reducir ruido.
+          minor-and-patch:
+              update-types:
+                  - minor
+                  - patch
+
+    # Las propias actions usadas en los workflows (checkout, setup-dotnet...).
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+          interval: weekly
