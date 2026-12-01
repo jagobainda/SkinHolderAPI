@@ -17,7 +17,7 @@ Las 11 rutas bajo `/stats` son GET y requieren autenticación. La API toma el us
 
 | Endpoint | Parámetros | Estadísticas |
 | --- | --- | --- |
-| `/stats/summary` | `market`, `from`, `to` | Último valor bruto guardado por mercado, mejores mercados por valor, invertido y P/L frente a ese coste, ítems distintos, unidades, número de registros y primero/último del rango. Incluye cambios frente al registro anterior, 7/30/90 días, un año y el primer registro del rango. Devuelve máximo y mínimo con fecha y drawdown actual desde el máximo. Sustituye a `/Registros/GetVarianceStats`. |
+| `/stats/summary` | `market`, `from`, `to` | Último valor bruto guardado por mercado, mejores mercados por valor, invertido y P/L frente a ese coste, ítems distintos, unidades, número de registros y primero/último del rango. Incluye cambios frente al registro anterior, 7/30/90 días, un año y el primer registro del rango. Devuelve máximo y mínimo con fecha y drawdown actual desde el máximo. |
 | `/stats/evolution` | `market`, `from`, `to`, `granularity` | Serie de totales guardados y línea de invertido actual. Incluye drawdown por mercado y peor episodio con pico, valle y primera recuperación. Ofrece rentabilidades, mejor y peor periodo, volatilidad, porcentaje de periodos positivos y rachas para días, semanas y meses. |
 | `/stats/attribution` | `registroId`, `compareTo`, `market` | Compara el registro indicado con el anterior o con `compareTo`. Clasifica los ítems por presencia en ambos registros y estima sus contribuciones absolutas y relativas. Incluye cambio total real y residuo por mercado. Sin anterior devuelve comparación e impactos vacíos. |
 | `/stats/markets` | `market`, `from`, `to` | Serie de spreads y ratios entre totales de mercados. En el último registro del rango cuenta ganadores, ítems comparables y empates, y devuelve los diez mayores spreads por ítem. El ranking usa todos los ítems con precios comparables guardados en el registro, incluidos los vendidos. Incluye bruto, neto estimado, comisión de venta y cobertura por unidades para la liquidación de posiciones actuales. Con un solo mercado, `history` y `topSpreads` son colecciones vacías. |
@@ -25,7 +25,7 @@ Las 11 rutas bajo `/stats` son GET y requieren autenticación. La API toma el us
 | `/stats/items/{itemId}/history` | `market`, `from`, `to` | Precio unitario observado y valor estimado por registro y mercado. Solo aparecen registros que contienen una observación del ítem. Un ítem sin posición ni observaciones propias produce nombre nulo e histórico vacío. |
 | `/stats/movers` | `market`, `period`, `limit` | Cuatro rankings por mercado. Subidas y bajadas frente al corte, ordenadas por porcentaje de precio o por cambio estimado de valor. Requiere precio en ambas fechas. |
 | `/stats/composition` | `market`, `from`, `to` | Ítems distintos, unidades y valor por tipo, desgaste, StatTrak™, Souvenir y arma. Concentración top 1/5/10, HHI y curva de Pareto. |
-| `/stats/activity` | `from`, `to` | Conteos por mes y por día con registros para el heatmap, intervalo medio y mayor hueco con fechas. La propiedad `sessions` es nula hasta la integración de datos de sesiones. |
+| `/stats/activity` | `from`, `to` | Conteos por mes y por día con registros para el heatmap, intervalo medio y mayor hueco con fechas. `sessions` incluye los inicios de sesión por cliente, dispositivo y mes. |
 | `/stats/registros` | `market`, `from`, `to`, `page`, `pageSize` | Registros paginados del más reciente al más antiguo, totales por mercado y variación frente al anterior real, aunque el anterior quede fuera de la página o del rango. |
 | `/stats/registros/{registroId}` | `market` | Totales guardados y desglose de los precios por ítem con nombre, cantidad actual y valor estimado. |
 
@@ -42,6 +42,16 @@ Las 11 rutas bajo `/stats` son GET y requieren autenticación. La API toma el us
 - En atribución, la contribución aproximada es Δprecio × cantidad actual y su cuota usa el cambio real total como denominador. `new` y `disappeared` significan presencia de fila en uno de los dos registros. Sin precios comparables la contribución es nula. El residuo resta la suma de contribuciones calculables al cambio real y puede recoger cambios de cantidades y falta de cobertura. Los precios pueden llegar después del total, ya que el cliente escribe ambos por separado.
 - El spread histórico con `market=all` usa las parejas Steam/GamerPay, Steam/CSFloat y GamerPay/CSFloat en ese orden. Su signo es el primer mercado menos el segundo y el ratio es primero dividido por segundo. El spread por ítem es su mayor precio menos su menor precio disponible, con al menos dos mercados comparables. Los ganadores se cuentan por mayor precio bruto individual cuando hay un ganador único.
 - El parser infiere el tipo desde el market hash name de Steam guardado en `items.nombre`. Los tipos son `knife`, `gloves`, `weaponSkin`, `sticker`, `container`, `capsule`, `agent`, `patch`, `graffiti`, `musicKit`, `charm` y `other`. Reconoce cápsulas históricas de Majors por año y sufijo `Legends`, `Challengers`, `Returning Challengers`, `Minor Challengers` o `Contenders`, con variante opcional `(Holo/Foil)` o `(Foil)`. El desgaste se agrupa en `FN`, `MW`, `FT`, `WW`, `BS` o `none`. En StatTrak™ y Souvenir los grupos son `true` y `false`. El grupo de arma usa el nombre de la base o `none`. Nombres que no coinciden con los patrones se agrupan como `other`.
+
+## Actividad de sesiones
+
+Cada fila de `sessions` del usuario autenticado equivale a un inicio de sesión. El rango `from`/`to` incluye las sesiones creadas en esas fechas de Madrid, incluidos ambos extremos. Las fechas persistidas en UTC se devuelven en ISO 8601 con offset de Madrid.
+
+- `sessions.byClient` agrupa por `clientType` (`web`, `desktop` o `android`) y devuelve `device: null`. `sessions.byClientAndDevice` desglosa cada cliente por `device`, que puede ser nulo cuando el cliente omitió `deviceName`.
+- Cada grupo devuelve `count`, `firstLoginAt`, `lastLoginAt`, `lastUsedAt` y `activeCount`. `lastUsedAt` es el último refresh o, cuando no hubo refresh, el login. `activeCount` cuenta las sesiones del grupo vigentes y sin revocar al consultar. Las caducadas y revocadas siguen contando como logins mientras se conserven sus filas.
+- `sessions.months` devuelve `{ start, count }` por mes con logins, en orden cronológico. `start` corresponde a la medianoche local del primer día del mes. Sin filas en el rango, las tres listas quedan vacías.
+
+El histórico de inicios de sesión está sujeto a la política de retención de autenticación. [Caducidad, revocación y limpieza](auth.md#caducidad-y-revocación).
 
 ## Comisiones de venta y liquidación
 
@@ -60,5 +70,4 @@ Las 11 rutas bajo `/stats` son GET y requieren autenticación. La API toma el us
 | TWR, MWR, IRR, y rentabilidades ajustadas por compras o ventas | Flujos de cartera con fecha, importe y signo, más valoraciones en los cortes requeridos. |
 | Fecha de compra o venta, rotación y duración de posiciones | Transacciones de inventario con alta, baja y cantidad por fecha. |
 | Valor neto efectivo de ejecución, conversión monetaria y costes de retirada | Ventas liquidadas, moneda del precio, comisiones efectivas y tipos de cambio correspondientes. |
-| Sesiones o inicios de sesión por cliente y dispositivo | Registros de sesión de la pista B asociados al usuario, con dispositivo, tipo de cliente y fecha del evento. |
 | Clasificación de catálogo exhaustiva | Identificadores oficiales de tipo, arma, desgaste y variante guardados junto al ítem. |

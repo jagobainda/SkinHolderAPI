@@ -1,6 +1,8 @@
-# Contrato de autenticación SkinHolder v1.1
+# Contrato de autenticación SkinHolder v1.2
 
-**Estado: congelado (v1.1, 2026-12-01).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
+**Cambios v1.2** — Particiones IPv6 `/64`, concurrencia de login, bloqueo compartido con `UserSettings`, revocación en login solo con contraseña correcta, caché negativa de sesiones, limpieza al arrancar y requisitos de despliegue.
+
+**Estado: congelado (v1.2, 2026-12-01).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
 
 ## Objetivo y amenazas
 
@@ -9,7 +11,7 @@ Cada login crea una sesión revocable. Los clientes usan un access token breve p
 | Amenaza | Control |
 |---|---|
 | Robo de un refresh token | Almacenamiento protegido en el cliente, hash en la BD, rotación y revocación de la sesión cuando se reutiliza una credencial anterior. |
-| Fuerza bruta | Rate limit global y por operación, Turnstile en el login web y bloqueo progresivo por cuenta en los tres clientes. |
+| Fuerza bruta | Ventanas por IP o prefijo y por usuario, límite de concurrencia en login, Turnstile en web y bloqueo progresivo por cuenta compartido con los cambios de contraseña y borrados de cuenta. |
 | Enumeración de cuentas | Respuesta de credenciales genérica, hash ficticio para usuarios inexistentes y contador por nombre aunque la cuenta no exista. |
 | CSRF en la web | Cookie de sesión SameSite=Lax y controles de origen en Astro, incluidos los endpoints JSON. |
 | Falsificación de IP | Un único salto de cabeceras reenviadas desde un proxy de confianza. Astro sobrescribe el valor que envía a la API. |
@@ -32,7 +34,7 @@ JWT firmado con HS256. La API emite mediante `JsonWebTokenHandler.CreateToken(Se
 
 La validación usa `MapInboundClaims=false`, `NameClaimType="name"` y `ValidAlgorithms=[HS256]`. Activa `ValidateIssuer`, `ValidateAudience`, `ValidateLifetime` y `ValidateIssuerSigningKey`, con `ClockSkew` de 30 s. La API valida con clave local, sin metadata, y elimina la asignación `RequireHttpsMetadata=false`.
 
-En `JwtBearerEvents.OnTokenValidated` se comprueba que la sesión de `sid` existe, pertenece a `sub` y sigue vigente, y que el usuario está activo y sin baneo. Un fallo rechaza la autenticación con `401`. El validador usa `IMemoryCache` con TTL de 30 s. Toda revocación hecha por la API invalida de inmediato la entrada correspondiente en la instancia única. Los cambios directos en el estado de la cuenta en la BD surten efecto en un máximo de 30 s.
+En `JwtBearerEvents.OnTokenValidated` se comprueba que la sesión de `sid` existe, pertenece a `sub` y sigue vigente, y que el usuario está activo y sin baneo. Un fallo rechaza la autenticación con `401`. El validador usa `IMemoryCache` con una ventana por usuario de 30 s. Incluye resultados negativos para sesiones inexistentes, ajenas, revocadas o caducadas, vinculados a la pareja `sub` y `sid`. Toda revocación hecha por la API invalida de inmediato la caché del usuario en la instancia única. Los cambios directos en el estado de la cuenta en la BD surten efecto en un máximo de 30 s.
 
 ### Refresh token
 
@@ -54,7 +56,7 @@ En el login se crea una fila por sesión y se fija `absoluteexpiresat = now + Ab
 | Desktop, inactividad / caducidad absoluta | 30 / 180 días |
 | Android, inactividad / caducidad absoluta | 30 / 180 días |
 | Renovación anticipada en Astro | Cuando faltan menos de 60 s |
-| Limpieza de sesiones y lockouts | Diaria |
+| Limpieza de sesiones y lockouts | Al arrancar y cada 24 h |
 
 | Motivo | Efecto |
 |---|---|
@@ -64,11 +66,11 @@ En el login se crea una fila por sesión y se fija `absoluteexpiresat = now + Ab
 | `password_changed` | Revoca las demás sesiones del usuario y conserva la actual. |
 | `token_reuse` | Revoca la sesión activa si el refresh falla por reutilización o la sesión identificada en logout si el secreto enviado difiere del vigente. |
 | `account_deleted` | El borrado es lógico en `users` (`isactive=false`), elimina físicamente todas las sesiones del usuario e invalida su caché. |
-| `user_disabled` | La API registra este motivo y revoca las sesiones activas del usuario si detecta que está inactivo o baneado en login, refresh o validación de sesión. |
+| `user_disabled` | La API revoca las sesiones activas de un usuario inactivo o baneado al verificar correctamente su contraseña en login, durante un refresh o al validar una sesión. El login con contraseña incorrecta devuelve el error genérico y solo actualiza el contador común de fallos. |
 
 Una petición válida de logout devuelve `204` tanto si la sesión se revoca como si el token no identifica una sesión. Solo el dueño recibe el ID público, visible en su listado de sesiones y en su access token. Se acepta que quien conozca ese ID pueda forzar la revocación enviando un refresh completo con un secreto distinto.
 
-El servicio diario elimina las sesiones con `COALESCE(revokedat, expiresat) < now − 365 días`. La limpieza de `loginlockouts` usa el umbral `Auth:Lockout:ResetHours` descrito en [Bloqueo progresivo por cuenta](#bloqueo-progresivo-por-cuenta).
+En cada pasada, el servicio elimina las sesiones con `COALESCE(revokedat, expiresat) < now − 365 días`. La limpieza de `loginlockouts` usa el umbral `Auth:Lockout:ResetHours` descrito en [Bloqueo progresivo por cuenta](#bloqueo-progresivo-por-cuenta).
 
 ## Referencia HTTP
 
@@ -84,8 +86,8 @@ En los endpoints con Bearer se envía `Authorization: Bearer <accessToken>`. Las
 | `GET /auth/sessions` | Bearer | Global | Sin cuerpo. | `200` lista de sesiones activas ordenada por `lastUsedAt` descendente y, en caso de empate, por `createdAt` descendente. `401` por autenticación y `429 rate_limited`. |
 | `DELETE /auth/sessions/{id}` | Bearer | Global | Sin cuerpo. `id` es el GUID público de la sesión. | `204` al revocar. Revocar la actual equivale a logout. `404 session_not_found` si no existe, es ajena o dejó de estar activa. `401` por autenticación y `429 rate_limited`. |
 | `GET /UserSettings` | Bearer | Global | Sin cuerpo. | `200` perfil existente. `404` con el texto `Usuario no encontrado.` si el perfil no existe. `401` por autenticación y `429 rate_limited`. |
-| `PUT /UserSettings/password` | Bearer | `sensitive` | `currentPassword`, `newPassword`. | `204` tras verificar la contraseña actual, guardar el nuevo hash y revocar las demás sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si la nueva queda fuera de 15..128 o coincide con la actual, o si el cuerpo es inválido. `401` por autenticación y `429 rate_limited`. |
-| `DELETE /UserSettings/account` | Bearer | `sensitive` | `currentPassword`. | `204` tras verificar la contraseña actual, desactivar la cuenta y eliminar todas sus sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si el cuerpo es inválido. `401` por autenticación y `429 rate_limited`. |
+| `PUT /UserSettings/password` | Bearer | `sensitive` | `currentPassword`, `newPassword`. | `204` tras verificar la contraseña actual, guardar el nuevo hash y revocar las demás sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si la nueva queda fuera de 15..128 o coincide con la actual, o si el cuerpo es inválido. `401` por autenticación. `429` con `locked_out` o `rate_limited`. |
+| `DELETE /UserSettings/account` | Bearer | `sensitive` | `currentPassword`. | `204` tras verificar la contraseña actual, desactivar la cuenta y eliminar todas sus sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si el cuerpo es inválido. `401` por autenticación. `429` con `locked_out` o `rate_limited`. |
 
 `POST /Auth/login` se resuelve a `POST /auth/login` mediante el enrutado habitual. Un cliente antiguo recibe `400 validation_failed` porque falta `client`. `GET /Auth/validate` y `POST /Auth/requestAccess` devuelven `404`. `GET /auth/me` sustituye a la validación antigua. Los JWT antiguos quedan fuera del contrato.
 
@@ -224,7 +226,7 @@ La nueva contraseña debe tener entre 15 y 128 unidades UTF-16 (`string.Length`)
 
 ### Turnstile
 
-Solo se verifica para `client=web`. En los clientes nativos se ignora `turnstileToken` y se aplica el límite por IP y el bloqueo por cuenta. El orden del login web es rate limit → Turnstile → bloqueo por cuenta → credenciales.
+Solo se verifica para `client=web`. Se acepta explícitamente que Desktop y Android omitan Turnstile y que cualquier cliente pueda declarar un tipo nativo. Mitigan este riesgo el bloqueo por cuenta, los límites por IPv4 o prefijo IPv6 `/64` y el límite compartido de concurrencia de login. El orden del login web es rate limit → Turnstile → bloqueo por cuenta → credenciales. Un fallo de Turnstile deja intacto el contador de la cuenta.
 
 Un `HttpClient` tipado envía un único POST `application/x-www-form-urlencoded` a Siteverify, con timeout de 10 s y sin reintentos. El formulario incluye `secret` (`Turnstile:SecretKey`), `response` (token del widget), `remoteip` (IP real resuelta) e `idempotency_key` (GUID por intento). La API exige `success=true`, un `hostname` de `Turnstile:AllowedHostnames` y `action` igual a `Turnstile:ExpectedAction`. El valor esperado por defecto es `login`.
 
@@ -234,7 +236,7 @@ En Development se usan las claves públicas de prueba indicadas en [Configuraci�
 
 ### Bloqueo progresivo por cuenta
 
-Se aplica a todos los clientes, incluso si la cuenta no existe. La clave persistida es el `username` normalizado con `Trim()` y `ToLowerInvariant()`. El fallo que activa el bloqueo responde `401 invalid_credentials`. Los intentos posteriores durante el bloqueo devuelven `429 locked_out` con `Retry-After`, sin verificar la contraseña ni alargar el bloqueo vigente. Un login exitoso borra la fila.
+En login se aplica a todos los clientes, incluso si la cuenta no existe. La clave persistida es el `username` normalizado con `Trim()` y `ToLowerInvariant()`. `PUT /UserSettings/password` y `DELETE /UserSettings/account` usan la misma fila, con el nombre del usuario autenticado. `401 invalid_credentials` en login y `400 invalid_current_password` en `UserSettings` cuentan como fallos, incluido el que activa el bloqueo. Los intentos posteriores durante el bloqueo devuelven `429 locked_out` con `Retry-After`, sin verificar la contraseña ni alargar el bloqueo vigente. Un login, cambio de contraseña o borrado de cuenta exitoso borra la fila.
 
 Con `FreeAttempts=5`, si el fallo deja el contador consecutivo en `N ≥ 5`, fija `lockeduntil = now + min(BaseMinutes × 2^(N−5), MaxMinutes)` con la duración en minutos.
 
@@ -253,30 +255,37 @@ Un tercero que conozca un nombre de usuario puede retrasar sus nuevos logins. Ca
 
 ### Rate limiting
 
-Se aplica el middleware nativo de ventana fija a toda la API y se retiran `LimitAttribute` y `RateLimitLogic`. `UseRateLimiter()` se ejecuta tras el enrutado y `UseAuthentication()`. `OnRejected` devuelve `429 rate_limited` como ProblemDetails con `Retry-After`.
+El middleware nativo aplica ventanas fijas a toda la API. `UseRateLimiter()` se ejecuta tras el enrutado y `UseAuthentication()`. `OnRejected` devuelve `429 rate_limited` como ProblemDetails con `Retry-After`. Las particiones por IP usan la dirección completa para IPv4, incluidas las IPv4 mapeadas, y el prefijo `/64` para IPv6 nativa.
 
 | Política | Partición | Límite por defecto | Uso |
 |---|---|---|---|
-| Global | `user:{sub}` si está autenticado, `ip:{RemoteIpAddress}` si es anónimo. | 120/60 s | Toda la API. |
+| Global | `user:{sub}` si está autenticado, IP o prefijo si es anónimo. | 120/60 s | Toda la API. |
 | `login` | IP resuelta por ForwardedHeaders. | 10/60 s | `POST /auth/login`. |
+| `LoginConcurrency` | Compartida entre todos los logins de la instancia. | 4 simultáneos, 20 en cola por orden de llegada | `POST /auth/login`, encadenado al limitador global. |
 | `refresh` | IP resuelta por ForwardedHeaders. | 30/60 s | `POST /auth/refresh` y `POST /auth/logout`. |
 | `sensitive` | Usuario autenticado. | 5/60 s | `PUT /UserSettings/password` y `DELETE /UserSettings/account`. |
 | `external` | Usuario autenticado. | 2/60 s | Operaciones de `ApiQuery` que llaman a terceros. |
 
-Los contadores del limitador nativo son por instancia. [Microsoft Learn, rate limiting](https://learn.microsoft.com/en-us/aspnet/core/performance/rate-limit?view=aspnetcore-11.0).
+Los contadores del limitador nativo son por instancia. El límite compartido de login acota las verificaciones simultáneas; los recuentos por ventana conservan su partición. Si la cola de concurrencia está llena, `Retry-After` usa la duración de la ventana global como estimación. [Microsoft Learn, rate limiting](https://learn.microsoft.com/en-us/aspnet/core/performance/rate-limit?view=aspnetcore-11.0).
 
 ## Infraestructura HTTP
 
 - `UseForwardedHeaders` abre el pipeline. Procesa `XForwardedFor | XForwardedProto` con `ForwardLimit=1`. Confía en loopback y en las direcciones IP y redes CIDR configuradas en `ReverseProxy:KnownProxies` y `ReverseProxy:KnownIPNetworks`.
-- En producción la API escucha solo en loopback mediante `ASPNETCORE_URLS=http://127.0.0.1:<puerto>`. El reverse proxy termina TLS y aplica redirección HTTPS y HSTS. La API funciona sin CORS y sin `UseHttpsRedirection`. Astro accede por HTTP a localhost.
 - Los controladores obtienen `sub` con `User.GetUserId()` y `sid` con `User.GetSessionId()` en lugar de analizar a mano los claims. Swashbuckle mantiene OpenAPI con esquema Bearer y comentarios XML (`GenerateDocumentationFile`, `NoWarn 1591`).
 - Los logs excluyen contraseñas, tokens, hashes y secretos. Esto abarca los cuerpos y las cabeceras que los transportan.
 
 [Microsoft Learn, ForwardedHeaders](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-11.0) · [KnownIPNetworks](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/10/ipnetwork-knownnetworks-obsolete).
 
+### Despliegue
+
+- El reverse proxy debe **sobrescribir `X-Forwarded-For` con la IP real**. Si Cloudflare está en modo proxy, configura `real_ip` con los rangos de Cloudflare o utiliza `CF-Connecting-IP` recibido de un origen de Cloudflare de confianza.
+- En producción la API escucha solo en loopback mediante `ASPNETCORE_URLS=http://127.0.0.1:<puerto>`. El reverse proxy termina TLS y aplica redirección HTTPS y HSTS. Astro accede por HTTP a localhost. La API funciona sin CORS y delega la redirección HTTPS al proxy.
+- Mantén `ASPNETCORE_FORWARDEDHEADERS_ENABLED` sin activar. La aplicación configura los proxies y redes de confianza explícitamente.
+- Producción usa una `Jwt__SigningKey` nueva y credenciales de BD ausentes del historial de Git.
+
 ## Esquema y migración MySQL
 
-Aplica `Utils/Migrations/001_auth.sql` sobre `SkinHolderDB` existente. Primero comprueba duplicados de `username` con la consulta comentada del script y resuélvelos antes del índice único. Aplica el índice y crea las dos tablas antes del primer arranque de la API v1.1. Para instalaciones nuevas, `Utils/create_db_mysql.sql` incorpora el mismo esquema después de crear `users`. El modelo y el `DbContext` siguen el patrón DB-first. El servicio de arranque envuelve los hashes legados tras aplicar el esquema.
+Aplica `Utils/Migrations/001_auth.sql` sobre `SkinHolderDB` existente. Primero comprueba duplicados de `username` con la consulta comentada del script y resuélvelos antes del índice único. Aplica el índice y crea las dos tablas antes del primer arranque de la API con sesiones. Para instalaciones nuevas, `Utils/create_db_mysql.sql` incorpora el mismo esquema después de crear `users`. El modelo y el `DbContext` siguen el patrón DB-first. El servicio de arranque envuelve los hashes legados tras aplicar el esquema.
 
 ```sql
 -- SELECT username, COUNT(*) FROM users GROUP BY username HAVING COUNT(*) > 1;
@@ -331,6 +340,7 @@ CREATE TABLE loginlockouts (
 | `Turnstile:AllowedHostnames` | Development `["example.com"]`. En producción, el despliegue fija el dominio de la web. | |
 | `Turnstile:ExpectedAction` | `login`. Development `""`. | |
 | `RateLimiting:{Global,Login,Refresh,Sensitive,External}:{PermitLimit,WindowSeconds}` | Ventana fija. Valores por defecto en [Rate limiting](#rate-limiting). | |
+| `RateLimiting:LoginConcurrency:{PermitLimit,QueueLimit}` | 4 / 20 por defecto. | |
 | `ReverseProxy:KnownProxies` | IPs adicionales de confianza. Loopback por defecto. | |
 | `ReverseProxy:KnownIPNetworks` | CIDR adicionales de confianza. Loopback por defecto. | |
 | `ConnectionStrings:DefaultConnection` | Cadena de la BD de negocio por entorno. | Sí si contiene contraseña |
@@ -412,7 +422,7 @@ API → Cliente legítimo                401 en la siguiente validación de esa 
 
 ## Desviaciones de la propuesta inicial
 
-| Decisión v1.1 | Motivo |
+| Decisión | Motivo |
 |---|---|
 | Una tabla de sesiones y el ID público de sesión en el refresh. | Permite localizar la familia y revocarla al detectar una discrepancia usando solo el hash vigente. [RFC 9700 §4.14](https://www.rfc-editor.org/rfc/rfc9700#section-4.14). |
 | PBKDF2-HMAC-SHA512 con 220 000 iteraciones. | Eleva las 100 000 iteraciones predeterminadas de `PasswordHasher` a la cifra de OWASP para ese PRF. [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [Opciones de PasswordHasher](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.identity.passwordhasheroptions). |
@@ -420,7 +430,7 @@ API → Cliente legítimo                401 en la siguiente validación de esa 
 | Envoltura `w1$` desde el arranque y rehash directo al hacer login. | Protege de inmediato los hashes legados existentes y permite migrar a directo cuando vuelve a estar disponible la contraseña original. [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). |
 | Astro 7 y control CSRF del BFF para métodos distintos de `GET`, `HEAD` y `OPTIONS`. | El middleware aplica el mismo criterio a formularios y JSON en login, logout y recursos. [Middleware de Astro](https://docs.astro.build/en/guides/middleware/). |
 | Tokens en la sesión de servidor de Astro y cookie con el ID de sesión. | Mantiene ambos tokens fuera del navegador. La cookie sigue siendo una credencial del BFF. [Astro Sessions](https://docs.astro.build/en/guides/sessions/) · [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). |
-| Turnstile solo en `client=web`. | Los clientes nativos se protegen con rate limit por IP y bloqueo por cuenta. |
+| Turnstile solo en `client=web`. | En clientes nativos se combinan el bloqueo por cuenta, los límites por IP o prefijo y la concurrencia de login. |
 | GamerPay queda fuera del contrato de auth. | RES reportó el cierre del proveedor. La retirada como fuente de precios corresponde a las pistas de precios. [Anuncio de GamerPay recogido por RES](https://x.com/GamerPayGG/status/2049833281282028005). |
 
 ## Referencias
