@@ -211,7 +211,7 @@ Los errores con `code` usan ProblemDetails o `ValidationProblemDetails` para `va
 | Formato | Almacenamiento | Verificación |
 |---|---|---|
 | Directo | PBKDF2 Identity V3 en Base64, 84 caracteres. | `PasswordHasher` sobre la contraseña original. |
-| Envuelto | `w1$` seguido de PBKDF2 Identity V3 sobre el SHA-512 previo en hexadecimal mayúsculo, 88 caracteres en total. | SHA-512 sobre la contraseña en UTF-8, hexadecimal mayúsculo y `PasswordHasher`. |
+| Envuelto | `w1$` seguido de PBKDF2 Identity V3 sobre el SHA-512 previo en hexadecimal mayúsculo, 87 caracteres en total. | SHA-512 sobre la contraseña en UTF-8, hexadecimal mayúsculo y `PasswordHasher`. |
 | Legado | SHA-512 sin sal, 128 caracteres hexadecimales `[0-9A-F]`. | `CryptographicOperations.FixedTimeEquals` sobre los bytes del hash. |
 
 Al arrancar, un hosted service realiza una pasada idempotente que envuelve los hashes legados y registra únicamente el número de filas migradas. En el siguiente login correcto, se sustituye el hash envuelto o legado por el directo. También se reemplaza por el directo tras un `SuccessRehashNeeded`.
