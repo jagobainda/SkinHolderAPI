@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
-using SkinHolderAPI.DataService.Auth;
 using SkinHolderAPI.DataService.Users;
 using SkinHolderAPI.DTOs.Auth;
 using SkinHolderAPI.Models;
@@ -16,7 +15,7 @@ public interface IAuthLogic
 
 public class AuthLogic(
     IUserDataService users,
-    ILoginLockoutDataService lockouts,
+    LoginLockoutLogic lockouts,
     ISessionLogic sessions,
     PasswordLogic passwords,
     TurnstileLogic turnstile,
@@ -33,10 +32,9 @@ public class AuthLogic(
             if (error is not null) return (null, error);
         }
 
-        var lockoutKey = request.Username.ToLowerInvariant();
-        var lockedUntil = await lockouts.GetLockedUntilAsync(lockoutKey, cancellationToken);
-        var now = clock.UtcNow();
-        if (lockedUntil > now) return (null, AuthErrors.LockedOut(lockedUntil.Value - now));
+        var lockoutKey = LoginLockoutLogic.Key(request.Username);
+        var lockoutError = await lockouts.GetErrorAsync(lockoutKey, cancellationToken);
+        if (lockoutError is not null) return (null, lockoutError);
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -44,10 +42,10 @@ public class AuthLogic(
             var verification = passwords.Verify(user, request.Password);
             if (user is not { Isactive: true, Isbanned: false } || verification == PasswordVerificationResult.Failed)
             {
-                if (user is not null && (user.Isactive != true || user.Isbanned))
+                if (user is not null && verification != PasswordVerificationResult.Failed)
                     await sessions.RevokeDisabledUserAsync(user.Userid, cancellationToken);
 
-                await lockouts.RecordFailureAsync(lockoutKey, clock.UtcNow(), options.Value.Lockout, cancellationToken);
+                await lockouts.RecordFailureAsync(lockoutKey, cancellationToken);
                 break;
             }
 

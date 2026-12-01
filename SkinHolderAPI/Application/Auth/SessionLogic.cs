@@ -38,7 +38,10 @@ public class SessionLogic(ISessionDataService sessions, JwtTokenLogic tokens, Se
             var expiresAt = GetExpiry(now, session.Absoluteexpiresat.AsUtc(), options.Value.Clients[session.Client]);
             var (nextToken, nextHash) = RefreshToken.Create(sessionId);
             if (await sessions.TryRotateAsync(session, presentedHash, nextHash, now, expiresAt, ipAddress, userAgent, cancellationToken))
+            {
+                cache.Invalidate(session.Userid);
                 return tokens.Issue(session.User, session, nextToken, now, expiresAt);
+            }
 
             session = await sessions.GetAsync(sessionId, cancellationToken);
             if (session is null || await RevokeIfDisabledAsync(session.User, cancellationToken)) return null;
@@ -94,17 +97,20 @@ public class SessionLogic(ISessionDataService sessions, JwtTokenLogic tokens, Se
 
     public async Task<bool> IsValidAsync(int userId, Guid sessionId, CancellationToken cancellationToken)
     {
-        while (!cache.TryGet(userId, sessionId, clock.UtcNow(), out var revision))
+        while (true)
         {
+            if (cache.TryGet(userId, sessionId, clock.UtcNow(), out var revision, out var valid)) return valid;
+
             var session = await sessions.GetAsync(sessionId, cancellationToken);
-            if (session?.Userid != userId || await RevokeIfDisabledAsync(session.User, cancellationToken) ||
-                !IsActive(session, clock.UtcNow()))
-                return false;
+            DateTime? expiresAt = null;
+            if (session?.Userid == userId && IsActive(session, clock.UtcNow()))
+            {
+                if (await RevokeIfDisabledAsync(session.User, cancellationToken)) continue;
+                expiresAt = session.Expiresat.AsUtc();
+            }
 
-            if (cache.TryAdd(userId, sessionId, session.Expiresat.AsUtc(), revision)) return true;
+            if (cache.TryAdd(userId, sessionId, expiresAt, revision)) return expiresAt.HasValue;
         }
-
-        return true;
     }
 
     public static DateTime GetExpiry(DateTime now, DateTime absoluteExpiry, ClientSessionOptions client)

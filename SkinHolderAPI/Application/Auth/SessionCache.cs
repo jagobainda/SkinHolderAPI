@@ -7,7 +7,7 @@ public class SessionCache(IMemoryCache cache)
     private readonly Lock _gate = new();
     private long _revision;
 
-    public bool TryGet(int userId, Guid sessionId, DateTime now, out long revision)
+    public bool TryGet(int userId, Guid sessionId, DateTime now, out long revision, out bool valid)
     {
         lock (_gate)
         {
@@ -17,11 +17,13 @@ public class SessionCache(IMemoryCache cache)
                 return new Entry(++_revision);
             })!;
             revision = entry.Revision;
-            return entry.Sessions.TryGetValue(sessionId, out var expiresAt) && expiresAt > now;
+            var found = entry.Sessions.TryGetValue(sessionId, out var expiresAt);
+            valid = expiresAt > now;
+            return found && (expiresAt is null || valid);
         }
     }
 
-    public bool TryAdd(int userId, Guid sessionId, DateTime expiresAt, long revision)
+    public bool TryAdd(int userId, Guid sessionId, DateTime? expiresAt, long revision)
     {
         lock (_gate)
         {
@@ -45,6 +47,6 @@ public class SessionCache(IMemoryCache cache)
     {
         public long Revision { get; } = revision;
 
-        public Dictionary<Guid, DateTime> Sessions { get; } = [];
+        public Dictionary<Guid, DateTime?> Sessions { get; } = [];
     }
 }

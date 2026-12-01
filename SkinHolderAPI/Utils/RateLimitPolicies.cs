@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.RateLimiting;
 using SkinHolderAPI.Application.Auth;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading.RateLimiting;
 
 namespace SkinHolderAPI.Utils;
@@ -17,7 +19,20 @@ public static class RateLimitPolicies
         var limits = configuration.GetRequiredSection("RateLimiting");
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         var global = CreatePolicy(limits.GetRequiredSection("Global"), UserOrIpKey);
-        options.GlobalLimiter = PartitionedRateLimiter.Create(global);
+        var loginConcurrency = limits.GetSection("LoginConcurrency");
+        var loginPermitLimit = loginConcurrency.GetValue("PermitLimit", 4);
+        var loginQueueLimit = loginConcurrency.GetValue("QueueLimit", 20);
+        options.GlobalLimiter = PartitionedRateLimiter.CreateChained(
+            PartitionedRateLimiter.Create<HttpContext, string>(context =>
+                context.GetEndpoint()?.Metadata.GetMetadata<EnableRateLimitingAttribute>()?.PolicyName == Login
+                    ? RateLimitPartition.GetConcurrencyLimiter(Login, _ => new ConcurrencyLimiterOptions
+                    {
+                        PermitLimit = loginPermitLimit,
+                        QueueLimit = loginQueueLimit,
+                        QueueProcessingOrder = QueueProcessingOrder.OldestFirst
+                    })
+                    : RateLimitPartition.GetNoLimiter(string.Empty)),
+            PartitionedRateLimiter.Create(global));
         options.AddPolicy(Login, CreatePolicy(limits.GetRequiredSection("Login"), IpKey));
         options.AddPolicy(Refresh, CreatePolicy(limits.GetRequiredSection("Refresh"), IpKey));
         options.AddPolicy(Sensitive, CreatePolicy(limits.GetRequiredSection("Sensitive"), UserOrIpKey));
@@ -51,5 +66,14 @@ public static class RateLimitPolicies
         ? $"user:{context.User.GetUserId().ToString(CultureInfo.InvariantCulture)}"
         : IpKey(context);
 
-    private static string IpKey(HttpContext context) => $"ip:{context.RemoteIp()}";
+    private static string IpKey(HttpContext context)
+    {
+        var address = context.Connection.RemoteIpAddress;
+        if (address?.AddressFamily != AddressFamily.InterNetworkV6 || address.IsIPv4MappedToIPv6)
+            return $"ip:{context.RemoteIp()}";
+
+        var prefix = address.GetAddressBytes();
+        prefix.AsSpan(8).Clear();
+        return $"ip:{new IPAddress(prefix)}/64";
+    }
 }

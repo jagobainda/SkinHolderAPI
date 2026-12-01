@@ -41,6 +41,7 @@ public static class DependencyInjection
         // BusinessLogics
         services.AddScoped<ILogLogic, LogLogic>();
         services.AddScoped<IAuthLogic, AuthLogic>();
+        services.AddScoped<LoginLockoutLogic>();
         services.AddScoped<ISessionLogic, SessionLogic>();
         services.AddScoped<IUserLogic, UserLogic>();
         services.AddScoped<IApiQueryLogic, ApiQueryLogic>();

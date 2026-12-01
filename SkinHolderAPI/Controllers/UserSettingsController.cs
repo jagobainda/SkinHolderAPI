@@ -12,7 +12,10 @@ namespace SkinHolderAPI.Controllers;
 [Authorize]
 public class UserSettingsController(IUserLogic userLogic) : ControllerBase
 {
+    /// <summary>Consulta el perfil del usuario autenticado.</summary>
     [HttpGet]
+    [ProducesResponseType<UserInfoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<string>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> GetUserInfo(CancellationToken cancellationToken)
     {
         var userInfo = await userLogic.GetUserInfoAsync(User.GetUserId(), cancellationToken);
@@ -22,8 +25,12 @@ public class UserSettingsController(IUserLogic userLogic) : ControllerBase
         return Ok(userInfo);
     }
 
+    /// <summary>Cambia la contraseña actual y revoca las demás sesiones del usuario.</summary>
+    /// <response code="429">Cuenta temporalmente bloqueada (locked_out) o límite de peticiones alcanzado (rate_limited).</response>
     [HttpPut("password")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken cancellationToken)
     {
         if (dto.CurrentPassword == dto.NewPassword)
@@ -33,8 +40,12 @@ public class UserSettingsController(IUserLogic userLogic) : ControllerBase
         return error is null ? NoContent() : this.AuthProblem(error);
     }
 
+    /// <summary>Desactiva la cuenta y elimina todas sus sesiones tras verificar la contraseña actual.</summary>
+    /// <response code="429">Cuenta temporalmente bloqueada (locked_out) o límite de peticiones alcanzado (rate_limited).</response>
     [HttpDelete("account")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     public async Task<IActionResult> DeleteAccount([FromBody] DeleteAccountDto dto, CancellationToken cancellationToken)
     {
         var error = await userLogic.DeleteAccountAsync(User.GetUserId(), dto, cancellationToken);

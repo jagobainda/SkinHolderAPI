@@ -8,6 +8,7 @@ public interface ILoginLockoutDataService
 {
     public Task<DateTime?> GetLockedUntilAsync(string username, CancellationToken cancellationToken);
     public Task RecordFailureAsync(string username, DateTime now, LockoutOptions options, CancellationToken cancellationToken);
+    public Task ClearAsync(string username, CancellationToken cancellationToken);
     public Task DeleteOldAsync(DateTime cutoff, DateTime now, CancellationToken cancellationToken);
 }
 
@@ -40,6 +41,9 @@ public class LoginLockoutDataService(SkinHolderDbContext context) : ILoginLockou
                 END
             """, cancellationToken);
     }
+
+    public Task ClearAsync(string username, CancellationToken cancellationToken) =>
+        context.Loginlockouts.Where(lockout => lockout.Username == username).ExecuteDeleteAsync(cancellationToken);
 
     public Task DeleteOldAsync(DateTime cutoff, DateTime now, CancellationToken cancellationToken) =>
         context.Loginlockouts.Where(lockout => lockout.Lastfailureat < cutoff &&

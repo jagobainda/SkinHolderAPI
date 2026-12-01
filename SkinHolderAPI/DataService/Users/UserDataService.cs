@@ -14,11 +14,11 @@ public interface IUserDataService
     public Task<List<User>> GetLegacyPasswordCandidatesAsync(int afterUserId, CancellationToken cancellationToken);
     public Task<bool> TryWrapPasswordAsync(User user, string wrappedHash, CancellationToken cancellationToken);
     public Task<bool> TryCreateSessionAsync(User user, string? upgradedHash, Session session, string lockoutKey, CancellationToken cancellationToken);
-    public Task<bool> TryChangePasswordAsync(User user, string passwordHash, Guid sessionId, DateTime now, CancellationToken cancellationToken);
-    public Task<bool> TryDeleteAccountAsync(User user, CancellationToken cancellationToken);
+    public Task<bool> TryChangePasswordAsync(User user, string passwordHash, Guid sessionId, DateTime now, string lockoutKey, CancellationToken cancellationToken);
+    public Task<bool> TryDeleteAccountAsync(User user, string lockoutKey, CancellationToken cancellationToken);
 }
 
-public class UserDataService(SkinHolderDbContext context, ISessionDataService sessions) : IUserDataService
+public class UserDataService(SkinHolderDbContext context, ISessionDataService sessions, ILoginLockoutDataService lockouts) : IUserDataService
 {
     public Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken) =>
         context.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Username == username, cancellationToken);
@@ -51,12 +51,12 @@ public class UserDataService(SkinHolderDbContext context, ISessionDataService se
 
         context.Sessions.Add(session);
         await context.SaveChangesAsync(cancellationToken);
-        await context.Loginlockouts.Where(lockout => lockout.Username == lockoutKey).ExecuteDeleteAsync(cancellationToken);
+        await lockouts.ClearAsync(lockoutKey, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
-    public async Task<bool> TryChangePasswordAsync(User user, string passwordHash, Guid sessionId, DateTime now,
+    public async Task<bool> TryChangePasswordAsync(User user, string passwordHash, Guid sessionId, DateTime now, string lockoutKey,
         CancellationToken cancellationToken)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
@@ -67,11 +67,12 @@ public class UserDataService(SkinHolderDbContext context, ISessionDataService se
         current.Passwordhash = passwordHash;
         await context.SaveChangesAsync(cancellationToken);
         await sessions.RevokeAllAsync(user.Userid, sessionId, now, "password_changed", cancellationToken);
+        await lockouts.ClearAsync(lockoutKey, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
-    public async Task<bool> TryDeleteAccountAsync(User user, CancellationToken cancellationToken)
+    public async Task<bool> TryDeleteAccountAsync(User user, string lockoutKey, CancellationToken cancellationToken)
     {
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
         var current = await GetForUpdateAsync(user.Userid, cancellationToken);
@@ -81,6 +82,7 @@ public class UserDataService(SkinHolderDbContext context, ISessionDataService se
         current.Isactive = false;
         await context.SaveChangesAsync(cancellationToken);
         await sessions.DeleteAllAsync(user.Userid, cancellationToken);
+        await lockouts.ClearAsync(lockoutKey, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return true;
     }

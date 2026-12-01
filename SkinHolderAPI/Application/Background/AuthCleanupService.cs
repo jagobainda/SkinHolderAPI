@@ -11,7 +11,7 @@ public class AuthCleanupService(IServiceScopeFactory scopeFactory, IOptions<Auth
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromDays(1), clock);
-        while (await timer.WaitForNextTickAsync(stoppingToken))
+        do
         {
             try
             {
@@ -26,6 +26,6 @@ public class AuthCleanupService(IServiceScopeFactory scopeFactory, IOptions<Auth
             {
                 logger.LogError("No se pudo completar la limpieza de sesiones y bloqueos.");
             }
-        }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
     }
 }
