@@ -15,7 +15,10 @@ public class ItemPrecioController(IItemPrecioLogic itemPrecioLogic, IRegistrosLo
     private readonly IItemPrecioLogic _itemPrecioLogic = itemPrecioLogic;
     private readonly IRegistrosLogic _registrosLogic = registrosLogic;
 
+    /// <summary>Consulta los precios de un registro propio.</summary>
     [HttpGet("{registroId}")]
+    [ProducesResponseType<List<ItemPrecioDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Get(long registroId)
     {
         if (registroId < 1) return BadRequest("Invalid registroId.");
@@ -33,7 +36,10 @@ public class ItemPrecioController(IItemPrecioLogic itemPrecioLogic, IRegistrosLo
         return Ok(itemPrecios);
     }
 
+    /// <summary>Guarda los precios de los ítems de un registro propio.</summary>
     [HttpPost]
+    [ProducesResponseType<string>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] List<ItemPrecioDto> itemPreciosDto)
     {
         if (itemPreciosDto == null || itemPreciosDto.Count == 0) return BadRequest("ItemPrecios list cannot be null or empty");
@@ -56,7 +62,10 @@ public class ItemPrecioController(IItemPrecioLogic itemPrecioLogic, IRegistrosLo
         return success ? Ok("ItemPrecios created successfully.") : BadRequest("Failed to create itemPrecios.");
     }
 
+    /// <summary>Elimina los precios de un registro propio.</summary>
     [HttpDelete("{registroId}")]
+    [ProducesResponseType<string>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Delete(long registroId)
     {
         if (registroId < 1) return BadRequest("Invalid registroId.");

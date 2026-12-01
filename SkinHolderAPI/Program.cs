@@ -16,7 +16,7 @@ public class Program
     {
         var builder = WebApplication.CreateBuilder(args);
 
-        builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
+        builder.Services.AddControllersWithViews().ConfigureApiBehaviorOptions(options =>
         {
             var defaultFactory = options.InvalidModelStateResponseFactory;
             options.InvalidModelStateResponseFactory = context =>
@@ -38,7 +38,7 @@ public class Program
             {
                 [new OpenApiSecuritySchemeReference("Bearer", document)] = []
             });
-            options.OperationFilter<SwaggerAnonymousFilter>();
+            options.OperationFilter<SwaggerOperationFilter>();
             options.IncludeXmlComments(Path.Combine(AppContext.BaseDirectory, $"{typeof(Program).Assembly.GetName().Name}.xml"));
         });
 

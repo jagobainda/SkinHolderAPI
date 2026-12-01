@@ -13,7 +13,10 @@ public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBas
 {
     public readonly IUserItemsLogic _userItemsLogic = userItemsLogic;
 
+    /// <summary>Consulta las posiciones actuales del usuario.</summary>
     [HttpGet]
+    [ProducesResponseType<List<UserItemDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<string>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Get()
     {
         var userId = User.GetUserId();
@@ -25,7 +28,10 @@ public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBas
         return Ok(userItems);
     }
 
+    /// <summary>Crea una posición para el usuario autenticado.</summary>
     [HttpPost]
+    [ProducesResponseType<string>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] UserItemDto userItem)
     {
         var userId = User.GetUserId();
@@ -41,7 +47,10 @@ public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBas
         return success ? Ok("User item created successfully.") : BadRequest("Failed to create user item.");
     }
 
+    /// <summary>Actualiza una posición del usuario autenticado.</summary>
     [HttpPut]
+    [ProducesResponseType<string>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Update([FromBody] UserItemDto userItems)
     {
         var userId = User.GetUserId();

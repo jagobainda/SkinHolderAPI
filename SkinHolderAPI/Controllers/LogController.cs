@@ -12,7 +12,10 @@ public class LogController(ILogLogic logLogic) : ControllerBase
 {
     private readonly ILogLogic _logLogic = logLogic;
 
+    /// <summary>Registra un mensaje de diagnóstico del cliente.</summary>
     [HttpPost("AddLog")]
+    [ProducesResponseType<bool>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> AddLog([FromBody] LoggerDto loggerDto)
     {
         if (loggerDto == null) return BadRequest("Log cannot be null.");

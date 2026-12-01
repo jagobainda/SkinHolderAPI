@@ -13,7 +13,10 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
 {
     private readonly IRegistrosLogic _registrosLogic = registrosLogic;
 
+    /// <summary>Consulta el último registro de cartera del usuario.</summary>
     [HttpGet("GetLastRegistro")]
+    [ProducesResponseType<RegistroDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetLastRegistro()
     {
         var userId = GetUserId();
@@ -25,7 +28,10 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
         return Ok(registro);
     }
 
+    /// <summary>Consulta los registros de cartera del usuario.</summary>
     [HttpGet]
+    [ProducesResponseType<List<RegistroDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Get()
     {
         var userId = GetUserId();
@@ -37,7 +43,10 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
         return Ok(registros);
     }
 
+    /// <summary>Crea un registro de cartera y devuelve su identificador.</summary>
     [HttpPost]
+    [ProducesResponseType<long>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] RegistroDto registroDto)
     {
         if (registroDto == null) return BadRequest("Registro cannot be null");
@@ -53,7 +62,12 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
         return registroId != 0 ? Ok(registroId) : BadRequest("Failed to create registro.");
     }
 
+    /// <summary>Elimina un registro de cartera propio.</summary>
     [HttpDelete]
+    [ProducesResponseType<string>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<string>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(long registroId)
     {
         if (registroId < 1) return BadRequest("Invalid registroId.");
@@ -64,7 +78,7 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
 
         if (registro == null) return NotFound("Registro not found.");
 
-        if (registro.Userid != userId) return Forbid("You do not have permission to delete this registro.");
+        if (registro.Userid != userId) return Forbid();
 
         var success = await _registrosLogic.DeleteRegistroAsync(registroId);
 
