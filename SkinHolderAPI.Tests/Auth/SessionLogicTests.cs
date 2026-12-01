@@ -73,11 +73,33 @@ public class SessionLogicTests
         var now = DateTime.UtcNow;
         var id = Guid.NewGuid();
 
-        Assert.False(cache.TryGet(42, id, now, out var revision));
+        Assert.False(cache.TryGet(42, id, now, out var revision, out _));
         cache.Invalidate(42);
 
         Assert.False(cache.TryAdd(42, id, now.AddMinutes(1), revision));
-        Assert.False(cache.TryGet(42, id, now, out _));
+        Assert.False(cache.TryGet(42, id, now, out _, out _));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Validator_CachesMissingAndRevokedSessionsAndInvalidatesByUser(bool revoked)
+    {
+        var (session, _) = CreateSession();
+        var data = new SessionStore(session);
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        var logic = CreateLogic(data, memory);
+        var id = revoked ? session.Publicid : Guid.NewGuid();
+        if (revoked) session.Revokedat = DateTime.UtcNow;
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.False(await logic.IsValidAsync(session.Userid, id, cancellationToken));
+        Assert.False(await logic.IsValidAsync(session.Userid, id, cancellationToken));
+        Assert.Equal(1, data.Reads);
+
+        Assert.False(await logic.DeleteAsync(session.Userid, id, cancellationToken));
+        Assert.False(await logic.IsValidAsync(session.Userid, id, cancellationToken));
+        Assert.Equal(2, data.Reads);
     }
 
     [Theory]

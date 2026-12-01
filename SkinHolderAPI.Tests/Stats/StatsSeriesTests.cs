@@ -153,12 +153,12 @@ public class StatsSeriesTests
             new(2, new DateTime(2026, 3, 29, 3, 30, 0), new MarketAmounts(0, 0, 0))
         ];
 
-        var result = StatsActivity.Build(rows);
+        var result = StatsActivity.Build(rows, [], DateTime.UtcNow);
 
         Assert.Equal(1m, result.AverageIntervalHours);
         Assert.Equal(1m, result.LongestGap?.Hours);
         Assert.Equal(2, Assert.Single(result.Days).Count);
-        Assert.Null(result.Sessions);
+        Assert.Empty(result.Sessions.ByClient);
     }
 
     [Theory]
@@ -166,7 +166,7 @@ public class StatsSeriesTests
     [InlineData(1)]
     public void Activity_HasNoIntervalsWithFewerThanTwoSnapshots(int count)
     {
-        var result = StatsActivity.Build(new[] { Row(1, 0) }.Take(count).ToArray());
+        var result = StatsActivity.Build(new[] { Row(1, 0) }.Take(count).ToArray(), [], DateTime.UtcNow);
 
         Assert.Equal(count, result.Months.Sum(point => point.Count));
         Assert.Equal(count, result.Days.Sum(point => point.Count));
@@ -180,7 +180,7 @@ public class StatsSeriesTests
         var first = Row(1, 0) with { Date = new DateTime(2026, 10, 25, 0, 0, 0) };
         var second = Row(2, 0) with { Date = first.Date.AddDays(1) };
 
-        var result = StatsActivity.Build([first, second]);
+        var result = StatsActivity.Build([first, second], [], DateTime.UtcNow);
 
         Assert.Equal(25m, result.AverageIntervalHours);
         Assert.NotNull(result.LongestGap);

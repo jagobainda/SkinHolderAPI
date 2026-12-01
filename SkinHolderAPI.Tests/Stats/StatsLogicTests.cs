@@ -97,7 +97,7 @@ public class StatsLogicTests
     }
 
     private static StatsLogic CreateLogic(PortfolioStub data) =>
-        new(data, Options.Create(new MarketFees()), new Mapper(), new ConfigurationBuilder().Build(), NullLogger<StatsLogic>.Instance);
+        new(data, Options.Create(new MarketFees()), new Mapper(), new ConfigurationBuilder().Build(), NullLogger<StatsLogic>.Instance, TimeProvider.System);
 
     private static void AssertPriceRequest((long[] Registros, int[]? Items) request, long[] registros, int[]? items)
     {
@@ -107,6 +107,9 @@ public class StatsLogicTests
 
     private sealed class PortfolioStub(bool allowHistory = false) : IStatsDataService
     {
+        public Task<List<SessionActivityRow>> GetSessionActivityAsync(int userId, (DateOnly? From, DateOnly? To) bounds,
+            CancellationToken cancellationToken) => throw new NotSupportedException();
+
         private static readonly RegistroRow[] Registros =
         [
             Registro(1, new DateTime(2023, 6, 10, 12, 0, 0), 50m),

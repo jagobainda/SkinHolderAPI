@@ -9,7 +9,7 @@ using System.Text.Json;
 
 namespace SkinHolderAPI.Tests.Auth;
 
-public class AuthIntegrationTests
+public partial class AuthIntegrationTests
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
@@ -344,9 +344,9 @@ public class AuthIntegrationTests
         Assert.NotNull(paths.GetProperty("/auth/me").GetProperty("get").GetProperty("summary").GetString());
     }
 
-    private static async Task<TokenResponse> LoginAsync(HttpClient client, string password = AuthTestHost.Password)
+    private static async Task<TokenResponse> LoginAsync(HttpClient client, string password = AuthTestHost.Password, string username = AuthTestHost.Username)
     {
-        using var response = await AttemptLoginAsync(client, AuthTestHost.Username, password);
+        using var response = await AttemptLoginAsync(client, username, password);
         return await ReadAsync<TokenResponse>(response);
     }
 

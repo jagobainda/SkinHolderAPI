@@ -189,6 +189,9 @@ public class StatsEndpointTests
         public Task<List<RegistroRow>> GetRegistrosAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
             Task.FromResult(Find(userId, bounds) is { } row ? new List<RegistroRow> { row } : []);
 
+        public Task<List<SessionActivityRow>> GetSessionActivityAsync(int userId, (DateOnly? From, DateOnly? To) bounds,
+            CancellationToken cancellationToken) => Task.FromResult<List<SessionActivityRow>>([]);
+
         public Task<RegistroRow?> GetLatestRegistroAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
             Task.FromResult(Find(userId, bounds));
 
