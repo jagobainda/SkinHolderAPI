@@ -2,7 +2,6 @@ using Mapster;
 using MapsterMapper;
 using SkinHolderAPI.Application.Apis;
 using SkinHolderAPI.Application.Background;
-using SkinHolderAPI.Application.External;
 using SkinHolderAPI.Application.ItemPrecio;
 using SkinHolderAPI.Application.Items;
 using SkinHolderAPI.Application.Loggers;
@@ -12,7 +11,6 @@ using SkinHolderAPI.Application.Security;
 using SkinHolderAPI.Application.UserItems;
 using SkinHolderAPI.Application.Users;
 using SkinHolderAPI.DataService.Apis;
-using SkinHolderAPI.DataService.External;
 using SkinHolderAPI.DataService.ItemPrecio;
 using SkinHolderAPI.DataService.Items;
 using SkinHolderAPI.DataService.Log;
@@ -35,8 +33,6 @@ public static class DependencyInjection
         services.AddScoped<IRegistrosDataService, RegistrosDataService>();
         services.AddScoped<IItemPrecioDataService, ItemPrecioDataService>();
 
-        services.AddScoped<IExternalDataService, ExternalDataService>();
-
         // BusinessLogics
         services.AddScoped<ILogLogic, LogLogic>();
         services.AddScoped<ITokenLogic, TokenLogic>();
@@ -48,24 +44,10 @@ public static class DependencyInjection
         services.AddScoped<IRegistrosLogic, RegistrosLogic>();
         services.AddScoped<IItemPrecioLogic, ItemPrecioLogic>();
 
-        services.AddScoped<IExternalLogic, ExternalLogic>();
-
-        // Steam Queue Service
-        services.AddSingleton<SteamPriceQueueService>();
-        services.AddSingleton<ISteamPriceQueueService>(sp => sp.GetRequiredService<SteamPriceQueueService>());
-
-        // HttpClient para Steam API
-        services.AddHttpClient("SteamAPI", client =>
-        {
-            client.Timeout = TimeSpan.FromSeconds(10);
-            client.DefaultRequestHeaders.Add("User-Agent", "SkinHolderAPI/1.0");
-        });
-
         // Singletons
 
         // Background Services
         services.AddHostedService<LogCleanupService>();
-        services.AddHostedService<SteamPriceWorker>();
 
         // Mapper
         var mapsterConfig = TypeAdapterConfig.GlobalSettings;
