@@ -1,4 +1,4 @@
-@SkinHolderAPI_HostAddress = http://localhost:5182
+@SkinHolderAPI_HostAddress = http://localhost:5071
 @username = usuario.demo
 @password = <contraseña-de-ejemplo>
 @newPassword = <nueva-contraseña-de-ejemplo>

@@ -7,7 +7,7 @@ Las 11 rutas bajo `/stats` son GET y requieren autenticación. La API toma el us
 | Parámetro | Valores y comportamiento |
 | --- | --- |
 | `market` | `steam`, `gamerpay`, `csfloat` o `all`. Por defecto `all`. Las métricas se devuelven por mercado. |
-| `from`, `to` | Fechas exactas `yyyy-MM-dd` en Madrid, ambas inclusive. Con solo `from`, el final es hoy en Madrid. Con solo `to`, el inicio es el primer registro del usuario. Si el corte precede al primer registro o el usuario carece de histórico, se devuelve una respuesta vacía. Si el rango explícito o inferido supera cinco años de calendario, se devuelve `400`. Si se omiten los dos parámetros, se consulta todo el histórico. |
+| `from`, `to` | Fechas exactas `yyyy-MM-dd` en Madrid desde `1900-01-01`, ambas inclusive. Con solo `from`, el final es hoy en Madrid. Con solo `to`, el inicio es el primer registro del usuario. Si el corte precede al primer registro o el usuario carece de histórico, se devuelve una respuesta vacía. Si el rango explícito o inferido supera cinco años de calendario, se devuelve `400`. Si se omiten los dos parámetros, se consulta todo el histórico. |
 | `granularity` | `day`, `week` o `month`. Sin este parámetro la serie tiene un punto por registro. |
 | `page`, `pageSize` | Página desde 1 y tamaño entre 1 y 100. Por defecto 1 y 50. |
 | `period`, `limit` | Para movers, `1d`, `7d`, `30d`, `90d` o `1y` y un máximo por ranking entre 1 y 100. Por defecto `7d` y 10. |
@@ -60,6 +60,17 @@ El histórico de inicios de sesión está sujeto a la política de retención de
 - **Steam.** El precio guardado representa lo pagado por el comprador. Por defecto, al neto del vendedor se le suma el 5 % de Steam con mínimo 0,01 por unidad y el 10 % de CS2 sobre el mismo neto. Para obtener el neto se invierte esa fórmula. Por encima del mínimo el neto equivale a bruto ÷ 1,15. El modelo no aplica un mínimo adicional del juego ni reproduce redondeos por moneda. El resultado representa saldo del monedero Steam. [FAQ de Steam Community Market](https://help.steampowered.com/en/faqs/view/61F0-72B7-9A18-C70B).
 - **CSFloat.** El valor por defecto aplica un 2 % al vendedor sobre el precio bruto. No incluye costes de retirada. El porcentaje no está confirmado en fuente primaria. [Ficha de CSFloat en SteamDB](https://steamdb.com/en/markets/csfloat), [ficha de CSFloat en CSDB](https://csdb.gg/trading-site/csfloat/).
 - **GamerPay.** Se conserva como mercado histórico. Tras su cierre en mayo de 2026, `saleFee`, `netValue` y `breakEven` son nulos. La liquidación devuelve el motivo `marketClosed`. [Anuncio de GamerPay](https://x.com/GamerPayGG/status/2049833281282028005).
+
+| Clave | Valor por defecto | Rango válido |
+| --- | ---: | --- |
+| `MarketFees:SteamFeePercent` | `5` | `0..100` |
+| `MarketFees:SteamCs2FeePercent` | `10` | `0..100` |
+| `MarketFees:SteamMinimumFee` | `0.01` | `>= 0` |
+| `MarketFees:CSFloatSellerFeePercent` | `2` | `0..<100` |
+
+## Despliegue y migración MySQL
+
+Aplica `Utils/Migrations/002_stats_indexes.sql` una sola vez sobre `SkinHolderDB` antes de arrancar la API (es independiente de `Utils/Migrations/001_auth.sql`, pero conviene aplicar ambas migraciones antes del arranque). Crea los cuatro índices compuestos que soportan las consultas de `/stats/*`. Para instalaciones nuevas, `Utils/create_db_mysql.sql` ya incluye esos mismos índices.
 
 ## Estadísticas pendientes de datos
 
