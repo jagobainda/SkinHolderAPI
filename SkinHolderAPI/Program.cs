@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using SkinHolderAPI.Application;
@@ -86,6 +87,7 @@ public class Program
             });
         builder.Services.AddAuthorization();
         builder.Services.AddRateLimiter(options => RateLimitPolicies.Configure(options, builder.Configuration));
+        builder.Services.AddOptions<RateLimiterOptions>().ValidateOnStart();
 
         var app = builder.Build();
         _ = app.Services.GetRequiredService<JwtTokenLogic>();

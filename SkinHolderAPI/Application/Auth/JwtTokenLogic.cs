@@ -9,9 +9,9 @@ namespace SkinHolderAPI.Application.Auth;
 public class JwtTokenLogic(IConfiguration configuration)
 {
     private readonly JsonWebTokenHandler _handler = new() { SetDefaultTimesOnTokenCreation = false };
-    private readonly int _accessTokenMinutes = configuration.GetValue<int>("Jwt:AccessTokenMinutes");
-    private readonly string? _issuer = configuration["Jwt:Issuer"];
-    private readonly string? _audience = configuration["Jwt:Audience"];
+    private readonly int _accessTokenMinutes = LoadAccessTokenMinutes(configuration);
+    private readonly string _issuer = LoadRequired(configuration, "Jwt:Issuer");
+    private readonly string _audience = LoadRequired(configuration, "Jwt:Audience");
 
     private SymmetricSecurityKey SigningKey { get; } = LoadSigningKey(configuration["Jwt:SigningKey"]);
 
@@ -75,5 +75,18 @@ public class JwtTokenLogic(IConfiguration configuration)
         }
 
         throw new InvalidOperationException("Jwt:SigningKey debe ser Base64 y contener al menos 32 bytes.");
+    }
+
+    private static string LoadRequired(IConfiguration configuration, string key) =>
+        !string.IsNullOrWhiteSpace(configuration[key])
+            ? configuration[key]!
+            : throw new InvalidOperationException($"{key} es obligatorio.");
+
+    private static int LoadAccessTokenMinutes(IConfiguration configuration)
+    {
+        var minutes = configuration.GetValue<int>("Jwt:AccessTokenMinutes");
+        return minutes > 0
+            ? minutes
+            : throw new InvalidOperationException("Jwt:AccessTokenMinutes debe ser mayor que 0.");
     }
 }

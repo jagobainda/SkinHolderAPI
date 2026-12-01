@@ -57,6 +57,10 @@ public partial class SkinHolderDbContext : DbContext
 
             entity.HasIndex(e => e.Useritemid, "fk_useritemid_itemprecio");
 
+            entity.HasIndex(e => new { e.Registroid, e.Useritemid }).HasDatabaseName("ix_itemprecio_registroid_useritemid");
+
+            entity.HasIndex(e => new { e.Useritemid, e.Registroid }).HasDatabaseName("ix_itemprecio_useritemid_registroid");
+
             entity.Property(e => e.Itemprecioid).HasColumnName("itemprecioid");
             entity.Property(e => e.Preciocsfloat)
                 .HasPrecision(10, 2)
@@ -106,6 +110,8 @@ public partial class SkinHolderDbContext : DbContext
             entity.ToTable("registros");
 
             entity.HasIndex(e => e.Userid, "fk_userid_registros");
+
+            entity.HasIndex(e => new { e.Userid, e.Fechahora, e.Registroid }).HasDatabaseName("ix_registros_userid_fechahora_registroid");
 
             entity.Property(e => e.Registroid).HasColumnName("registroid");
             entity.Property(e => e.Fechahora)
@@ -218,6 +224,8 @@ public partial class SkinHolderDbContext : DbContext
             entity.HasIndex(e => e.Itemid, "fk_itemid_useritems");
 
             entity.HasIndex(e => e.Userid, "fk_userid_useritems");
+
+            entity.HasIndex(e => new { e.Userid, e.Itemid }).HasDatabaseName("ix_useritems_userid_itemid");
 
             entity.Property(e => e.Useritemid)
                 .ValueGeneratedOnAdd()

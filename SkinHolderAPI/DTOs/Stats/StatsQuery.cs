@@ -76,16 +76,19 @@ public class StatsMoversQuery : StatsMarketQuery
 
 public class StatsDateBinder : IModelBinder
 {
+    internal static readonly DateOnly MinimumDate = new(1900, 1, 1);
+
     public Task BindModelAsync(ModelBindingContext bindingContext)
     {
         var input = bindingContext.ValueProvider.GetValue(bindingContext.ModelName);
         if (input == ValueProviderResult.None) return Task.CompletedTask;
 
         bindingContext.ModelState.SetModelValue(bindingContext.ModelName, input);
-        if (input.Length == 1 && DateOnly.TryParseExact(input.FirstValue, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        if (input.Length == 1 && DateOnly.TryParseExact(input.FirstValue, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) &&
+            date >= MinimumDate)
             bindingContext.Result = ModelBindingResult.Success(date);
         else
-            bindingContext.ModelState.TryAddModelError(bindingContext.ModelName, "Use a calendar date in yyyy-MM-dd format.");
+            bindingContext.ModelState.TryAddModelError(bindingContext.ModelName, "Use a calendar date in yyyy-MM-dd format on or after 1900-01-01.");
 
         return Task.CompletedTask;
     }

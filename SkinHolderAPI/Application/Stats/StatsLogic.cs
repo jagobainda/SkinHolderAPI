@@ -1,6 +1,4 @@
-using MapsterMapper;
 using Microsoft.Extensions.Options;
-using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.Stats;
 using SkinHolderAPI.DTOs.Stats;
 using SkinHolderAPI.Utils;
@@ -23,9 +21,7 @@ public interface IStatsLogic
     public Task<RegistroDetailDto?> GetRegistroAsync(int userId, long registroId, string market, CancellationToken cancellationToken);
 }
 
-public partial class StatsLogic(IStatsDataService statsDataService, IOptions<MarketFees> marketFees, IMapper mapper, IConfiguration config,
-    ILogger<StatsLogic> logger, TimeProvider clock)
-    : BaseLogic(mapper, config, logger), IStatsLogic
+public partial class StatsLogic(IStatsDataService statsDataService, IOptions<MarketFees> marketFees, TimeProvider clock) : IStatsLogic
 {
     private static readonly string[] Granularities = ["day", "week", "month"];
 

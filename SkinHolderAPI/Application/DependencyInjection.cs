@@ -58,7 +58,10 @@ public static class DependencyInjection
         services.AddSingleton<JwtTokenLogic>();
         services.AddSingleton<SessionCache>();
 
-        services.Configure<AuthOptions>(configuration.GetSection("Auth"));
+        services.AddOptions<AuthOptions>()
+            .Bind(configuration.GetSection("Auth"))
+            .Validate(auth => auth.IsValid())
+            .ValidateOnStart();
         services.Configure<TurnstileOptions>(configuration.GetSection("Turnstile"));
         services.AddOptions<MarketFees>()
             .BindConfiguration(nameof(MarketFees))
