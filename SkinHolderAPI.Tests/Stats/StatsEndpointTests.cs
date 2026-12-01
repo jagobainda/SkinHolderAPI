@@ -1,4 +1,3 @@
-using MapsterMapper;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
@@ -56,6 +55,9 @@ public class StatsEndpointTests
     [InlineData("stats/summary?from=2026-01-01&from=2026-02-01")]
     [InlineData("stats/summary?from=2026-01-01&to=2025-01-01")]
     [InlineData("stats/summary?from=2020-02-29&to=2025-03-01")]
+    [InlineData("stats/activity?from=0001-01-01&to=0001-01-02")]
+    [InlineData("stats/summary?from=1899-12-31&to=1900-01-01")]
+    [InlineData("stats/activity?to=1899-12-31")]
     [InlineData("stats/items?from=2000-01-01")]
     [InlineData("stats/evolution?granularity=year")]
     [InlineData("stats/evolution?granularity=")]
@@ -109,6 +111,7 @@ public class StatsEndpointTests
         var today = await client.GetFromJsonAsync<JsonElement>("stats/summary?from=2026-06-05&to=2026-06-05&market=steam", cancellationToken);
         var afterSnapshot = await client.GetFromJsonAsync<JsonElement>("stats/summary?from=2026-06-06&to=2026-06-30", cancellationToken);
         var throughLeapYear = await client.GetFromJsonAsync<JsonElement>("stats/summary?from=2020-02-29&to=2025-02-28", cancellationToken);
+        using var minimumDate = await client.GetAsync("stats/activity?from=1900-01-01&to=1900-01-02", cancellationToken);
 
         Assert.Equal(1, today.GetProperty("registroCount").GetInt32());
         Assert.Equal("2026-06-05T23:59:00+02:00", today.GetProperty("lastRegistro").GetProperty("date").GetString());
@@ -118,6 +121,7 @@ public class StatsEndpointTests
         Assert.Equal(0, afterSnapshot.GetProperty("registroCount").GetInt32());
         Assert.Equal(JsonValueKind.Null, afterSnapshot.GetProperty("lastRegistro").ValueKind);
         Assert.Equal(0, throughLeapYear.GetProperty("registroCount").GetInt32());
+        Assert.Equal(HttpStatusCode.OK, minimumDate.StatusCode);
     }
 
     [Fact]
@@ -157,7 +161,6 @@ public class StatsEndpointTests
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, StatsTestAuthentication>("test", _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddOptions<MarketFees>().BindConfiguration(nameof(MarketFees)).Validate(fees => fees.IsValid()).ValidateOnStart();
-        builder.Services.AddSingleton<IMapper, Mapper>();
         builder.Services.AddSingleton<IStatsDataService, StatsDataStub>();
         builder.Services.AddScoped<IStatsLogic, StatsLogic>();
 

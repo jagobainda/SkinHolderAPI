@@ -110,10 +110,75 @@ public class SessionLogicTests
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
         {
-            ["Jwt:SigningKey"] = key
+            ["Jwt:SigningKey"] = key,
+            ["Jwt:Issuer"] = "SkinHolderAPI",
+            ["Jwt:Audience"] = "SkinHolderClients",
+            ["Jwt:AccessTokenMinutes"] = "10"
         }).Build();
 
         Assert.Throws<InvalidOperationException>(() => new JwtTokenLogic(config));
+    }
+
+    [Theory]
+    [InlineData("Jwt:Issuer", null)]
+    [InlineData("Jwt:Issuer", " ")]
+    [InlineData("Jwt:Audience", null)]
+    [InlineData("Jwt:Audience", "")]
+    [InlineData("Jwt:AccessTokenMinutes", "0")]
+    [InlineData("Jwt:AccessTokenMinutes", "-5")]
+    public void Jwt_RejectsMissingIssuerAudienceAndNonPositiveLifetime(string key, string? value)
+    {
+        var settings = new Dictionary<string, string?>
+        {
+            ["Jwt:SigningKey"] = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)),
+            ["Jwt:Issuer"] = "SkinHolderAPI",
+            ["Jwt:Audience"] = "SkinHolderClients",
+            ["Jwt:AccessTokenMinutes"] = "10",
+            [key] = value
+        };
+
+        Assert.Throws<InvalidOperationException>(() => new JwtTokenLogic(new ConfigurationBuilder().AddInMemoryCollection(settings).Build()));
+    }
+
+    [Fact]
+    public void AuthOptions_ValidatesRequiredClientsAndLockoutCoherence()
+    {
+        static AuthOptions Valid() => new()
+        {
+            Clients = new Dictionary<string, ClientSessionOptions>
+            {
+                ["web"] = new() { IdleDays = 7, AbsoluteDays = 30 },
+                ["desktop"] = new() { IdleDays = 30, AbsoluteDays = 180 },
+                ["android"] = new() { IdleDays = 30, AbsoluteDays = 180 }
+            },
+            Lockout = new() { FreeAttempts = 5, BaseMinutes = 1, MaxMinutes = 15, ResetHours = 24 }
+        };
+
+        Assert.True(Valid().IsValid());
+
+        var missingAndroid = Valid();
+        missingAndroid.Clients.Remove("android");
+        Assert.False(missingAndroid.IsValid());
+
+        var invertedDays = Valid();
+        invertedDays.Clients["web"] = new() { IdleDays = 10, AbsoluteDays = 7 };
+        Assert.False(invertedDays.IsValid());
+
+        var zeroIdle = Valid();
+        zeroIdle.Clients["desktop"] = new() { IdleDays = 0, AbsoluteDays = 30 };
+        Assert.False(zeroIdle.IsValid());
+
+        var invalidLockout = Valid();
+        invalidLockout.Lockout.MaxMinutes = 0;
+        Assert.False(invalidLockout.IsValid());
+
+        var invertedLockout = Valid();
+        invertedLockout.Lockout.BaseMinutes = 20;
+        Assert.False(invertedLockout.IsValid());
+
+        var zeroReset = Valid();
+        zeroReset.Lockout.ResetHours = 0;
+        Assert.False(zeroReset.IsValid());
     }
 
     private static SessionLogic CreateLogic(ISessionDataService data, IMemoryCache memory)

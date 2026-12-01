@@ -310,6 +310,34 @@ public partial class AuthIntegrationTests
     }
 
     [Fact]
+    public async Task RegressionSmoke_LegacyRoutesReturn404AndExistingEndpointsWorkWithJwt()
+    {
+        await using var host = await AuthTestHost.CreateAsync(useKestrel: true);
+        await host.ExecuteAsync("INSERT INTO items (nombre, hashnamesteam, gamerpaynombre) VALUES ('AK-47 | Redline (Field-Tested)', 'AK-47 | Redline (Field-Tested)', 'AK-47 | Redline (Field-Tested)')");
+        using var client = host.CreateClient();
+        var session = await LoginAsync(client);
+
+        using var validate = await SendAsync(client, HttpMethod.Get, "/Auth/validate", session.AccessToken);
+        Assert.Equal(HttpStatusCode.NotFound, validate.StatusCode);
+        using var requestAccess = await SendAsync(client, HttpMethod.Post, "/Auth/requestAccess", session.AccessToken, "demo@example.com");
+        Assert.Equal(HttpStatusCode.NotFound, requestAccess.StatusCode);
+        using var varianceStats = await SendAsync(client, HttpMethod.Get, "/Registros/GetVarianceStats", session.AccessToken);
+        Assert.Equal(HttpStatusCode.NotFound, varianceStats.StatusCode);
+        using var external = await SendAsync(client, HttpMethod.Get, "/External/GetSteamPrices", session.AccessToken);
+        Assert.Equal(HttpStatusCode.NotFound, external.StatusCode);
+
+        using var unauthorizedItems = await SendAsync(client, HttpMethod.Get, "/Items");
+        Assert.Equal(HttpStatusCode.Unauthorized, unauthorizedItems.StatusCode);
+        using var items = await SendAsync(client, HttpMethod.Get, "/Items", session.AccessToken);
+        var catalog = await ReadAsync<JsonElement>(items);
+        Assert.Equal(JsonValueKind.Array, catalog.ValueKind);
+        Assert.Single(catalog.EnumerateArray());
+
+        using var home = await SendAsync(client, HttpMethod.Get, "/");
+        Assert.Equal(HttpStatusCode.OK, home.StatusCode);
+    }
+
+    [Fact]
     public async Task AuthRoutes_UseTurnstileOnlyForWebAndServeBearerOpenApiWithSummaries()
     {
         await using var host = await AuthTestHost.CreateAsync(environment: "Development");

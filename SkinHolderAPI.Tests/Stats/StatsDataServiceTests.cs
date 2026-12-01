@@ -19,16 +19,25 @@ public class StatsDataServiceTests
         Assert.True(string.IsNullOrEmpty(settings.Database), "Supply a server connection without a database.");
         var cancellationToken = TestContext.Current.CancellationToken;
 
+        var database = $"sh_stats_test_{Guid.NewGuid():N}";
         await using var admin = new MySqlConnection(settings.ConnectionString);
         await admin.OpenAsync(cancellationToken);
-        using var create = new MySqlCommand("CREATE DATABASE skinholder_stats_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", admin);
+        using var create = new MySqlCommand($"CREATE DATABASE `{database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci", admin);
         await create.ExecuteNonQueryAsync(cancellationToken);
         try
         {
-            settings.Database = "skinholder_stats_test";
+            settings.Database = database;
             var options = new DbContextOptionsBuilder<SkinHolderDbContext>().UseMySQL(settings.ConnectionString).Options;
             await using var context = new SkinHolderDbContext(options);
             await context.Database.EnsureCreatedAsync(cancellationToken);
+            var indexes = await context.Database.SqlQuery<string>(
+                $"SELECT DISTINCT index_name AS Value FROM information_schema.statistics WHERE table_schema = {database}")
+                .ToListAsync(cancellationToken);
+            Assert.Contains("ix_registros_userid_fechahora_registroid", indexes);
+            Assert.Contains("ix_useritems_userid_itemid", indexes);
+            Assert.Contains("ix_itemprecio_registroid_useritemid", indexes);
+            Assert.Contains("ix_itemprecio_useritemid_registroid", indexes);
+
             await SeedAsync(context, cancellationToken);
 
             var service = new StatsDataService(context);
@@ -41,6 +50,26 @@ public class StatsDataServiceTests
             Assert.Null(await service.GetLatestAtOrBeforeAsync(1, bounds, latest.Date.AddDays(-30), cancellationToken));
             Assert.Equal(new DateTime(2024, 1, 31, 23, 59, 59), await service.GetFirstRegistroDateAsync(1, cancellationToken));
             Assert.Null(await service.GetFirstRegistroDateAsync(3, cancellationToken));
+
+            var firstPage = await service.GetRegistrosPageAsync(1, bounds, 1, 2, cancellationToken);
+            Assert.Equal(5, firstPage.TotalCount);
+            Assert.Equal([15L, 14L], firstPage.Rows.Select(row => row.Id));
+            Assert.Equal(13L, firstPage.Previous?.Id);
+
+            var lastPage = await service.GetRegistrosPageAsync(1, bounds, 3, 2, cancellationToken);
+            Assert.Equal(5, lastPage.TotalCount);
+            Assert.Equal([11L], lastPage.Rows.Select(row => row.Id));
+            Assert.Equal(10L, lastPage.Previous?.Id);
+
+            var beyondLastPage = await service.GetRegistrosPageAsync(1, bounds, 4, 2, cancellationToken);
+            Assert.Equal(5, beyondLastPage.TotalCount);
+            Assert.Empty(beyondLastPage.Rows);
+            Assert.Null(beyondLastPage.Previous);
+
+            Assert.Equal(new HoldingsTotals(3, 5, 50m), await service.GetHoldingsTotalsAsync(1, cancellationToken));
+            Assert.Equal(new HoldingsTotals(1, 1, 10m), await service.GetHoldingsTotalsAsync(2, cancellationToken));
+            Assert.Equal(new HoldingsTotals(0, 0, 0m), await service.GetHoldingsTotalsAsync(3, cancellationToken));
+            Assert.Empty(await service.GetSessionActivityAsync(1, (new DateOnly(1900, 1, 1), new DateOnly(1900, 1, 2)), cancellationToken));
 
             var snapshotPrices = await service.GetPricesAsync(1, default, [13, 15], [1], cancellationToken);
             Assert.Equal([103L, 104L, 106L], snapshotPrices.Select(row => row.Id).Order());
@@ -61,7 +90,7 @@ public class StatsDataServiceTests
         }
         finally
         {
-            using var drop = new MySqlCommand("DROP DATABASE skinholder_stats_test", admin);
+            using var drop = new MySqlCommand($"DROP DATABASE IF EXISTS `{database}`", admin);
             await drop.ExecuteNonQueryAsync(CancellationToken.None);
         }
     }
@@ -79,7 +108,7 @@ public class StatsDataServiceTests
             INSERT INTO items (itemid, nombre, hashnamesteam, gamerpaynombre)
             VALUES (1, 'One', 'One', 'One'), (2, 'Two', 'Two', 'Two'), (3, 'Three', 'Three', 'Three');
             INSERT INTO useritems (useritemid, userid, itemid, cantidad, preciomediocompra)
-            VALUES (101, 1, 1, 1, 10), (102, 1, 1, 2, 10), (103, 1, 2, 1, 10), (104, 1, 3, 1, 10), (201, 2, 1, 1, 10);
+            VALUES (101, 1, 1, 1, 10), (102, 1, 1, 2, 10), (103, 1, 2, 1, 10), (104, 1, 3, 1, 10), (201, 2, 1, 1, 10), (202, 2, 2, 0, 50);
             INSERT INTO registros (registroid, userid, fechahora, totalsteam, totalgamerpay, totalcsfloat) VALUES
             (10, 1, '2024-01-31 23:59:59', 100, 100, 100),
             (11, 1, '2024-02-01 08:00:00', 100, 100, 100),

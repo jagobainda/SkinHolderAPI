@@ -1,6 +1,3 @@
-using MapsterMapper;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using SkinHolderAPI.Application.Stats;
 using SkinHolderAPI.DataService.Stats;
@@ -97,7 +94,7 @@ public class StatsLogicTests
     }
 
     private static StatsLogic CreateLogic(PortfolioStub data) =>
-        new(data, Options.Create(new MarketFees()), new Mapper(), new ConfigurationBuilder().Build(), NullLogger<StatsLogic>.Instance, TimeProvider.System);
+        new(data, Options.Create(new MarketFees()), TimeProvider.System);
 
     private static void AssertPriceRequest((long[] Registros, int[]? Items) request, long[] registros, int[]? items)
     {
