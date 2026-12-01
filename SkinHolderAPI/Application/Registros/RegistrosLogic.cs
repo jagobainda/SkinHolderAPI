@@ -3,6 +3,7 @@ using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.Registros;
 using SkinHolderAPI.DTOs.Registros;
 using SkinHolderAPI.Models;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Application.Registros;
 
@@ -104,7 +105,7 @@ public class RegistrosLogic(IRegistrosDataService registrosDataService, IMapper 
         try
         {
             var registro = _mapper.Map<Registro>(registroDto);
-            registro.Fechahora = DateTime.Now;
+            registro.Fechahora = SpainTime.Now;
 
             var registroId = await _registrosDataService.CreateRegistroAsync(registro);
 
