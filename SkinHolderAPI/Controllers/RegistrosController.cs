@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SkinHolderAPI.Application.Registros;
-using SkinHolderAPI.Attributes;
 using SkinHolderAPI.DTOs.Registros;
 using SkinHolderAPI.Utils;
 
@@ -70,19 +69,6 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
         var success = await _registrosLogic.DeleteRegistroAsync(registroId);
 
         return success ? Ok("Registro deleted successfully.") : BadRequest("Failed to delete registro.");
-    }
-
-    [HttpGet("GetVarianceStats")]
-    [Limit(10)]
-    public async Task<IActionResult> GetVarianceStats()
-    {
-        var userId = GetUserId();
-
-        var stats = await _registrosLogic.GetVarianceStatsAsync(userId);
-
-        if (stats == null) return BadRequest();
-
-        return Ok(stats);
     }
 
     private int GetUserId() => User.GetUserId();
