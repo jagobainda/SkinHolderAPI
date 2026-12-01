@@ -21,4 +21,8 @@
     <PackageReference Include="xunit.v3" Version="4.0.3" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="..\SkinHolderAPI\Utils\create_db_mysql.sql" Link="create_db_mysql.sql" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
