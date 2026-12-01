@@ -2,9 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SkinHolderAPI.Application.ItemPrecio;
 using SkinHolderAPI.Application.Registros;
-using SkinHolderAPI.Attributes;
 using SkinHolderAPI.DTOs.ItemPrecio;
-using System.Security.Claims;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Controllers;
 
@@ -17,7 +16,6 @@ public class ItemPrecioController(IItemPrecioLogic itemPrecioLogic, IRegistrosLo
     private readonly IRegistrosLogic _registrosLogic = registrosLogic;
 
     [HttpGet("{registroId}")]
-    [Limit(5)]
     public async Task<IActionResult> Get(long registroId)
     {
         if (registroId < 1) return BadRequest("Invalid registroId.");
@@ -36,7 +34,6 @@ public class ItemPrecioController(IItemPrecioLogic itemPrecioLogic, IRegistrosLo
     }
 
     [HttpPost]
-    [Limit(5)]
     public async Task<IActionResult> Create([FromBody] List<ItemPrecioDto> itemPreciosDto)
     {
         if (itemPreciosDto == null || itemPreciosDto.Count == 0) return BadRequest("ItemPrecios list cannot be null or empty");
@@ -60,7 +57,6 @@ public class ItemPrecioController(IItemPrecioLogic itemPrecioLogic, IRegistrosLo
     }
 
     [HttpDelete("{registroId}")]
-    [Limit(5)]
     public async Task<IActionResult> Delete(long registroId)
     {
         if (registroId < 1) return BadRequest("Invalid registroId.");
@@ -78,5 +74,5 @@ public class ItemPrecioController(IItemPrecioLogic itemPrecioLogic, IRegistrosLo
         return success ? Ok("ItemPrecios deleted successfully.") : BadRequest("Failed to delete itemPrecios.");
     }
 
-    private int GetUserId() => int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+    private int GetUserId() => User.GetUserId();
 }

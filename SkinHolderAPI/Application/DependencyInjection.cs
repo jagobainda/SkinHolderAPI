@@ -1,16 +1,17 @@
 using Mapster;
 using MapsterMapper;
 using SkinHolderAPI.Application.Apis;
+using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.Application.Background;
 using SkinHolderAPI.Application.ItemPrecio;
 using SkinHolderAPI.Application.Items;
 using SkinHolderAPI.Application.Loggers;
-using SkinHolderAPI.Application.Login;
 using SkinHolderAPI.Application.Registros;
 using SkinHolderAPI.Application.Security;
 using SkinHolderAPI.Application.UserItems;
 using SkinHolderAPI.Application.Users;
 using SkinHolderAPI.DataService.Apis;
+using SkinHolderAPI.DataService.Auth;
 using SkinHolderAPI.DataService.ItemPrecio;
 using SkinHolderAPI.DataService.Items;
 using SkinHolderAPI.DataService.Log;
@@ -27,6 +28,8 @@ public static class DependencyInjection
         // DataServives
         services.AddScoped<ILogDataService, LogDataService>();
         services.AddScoped<IUserDataService, UserDataService>();
+        services.AddScoped<ISessionDataService, SessionDataService>();
+        services.AddScoped<ILoginLockoutDataService, LoginLockoutDataService>();
         services.AddScoped<IApiQueryDataService, ApiQueryDataService>();
         services.AddScoped<IItemsDataService, ItemsDataService>();
         services.AddScoped<IUserItemsDataService, UserItemsDataService>();
@@ -35,7 +38,8 @@ public static class DependencyInjection
 
         // BusinessLogics
         services.AddScoped<ILogLogic, LogLogic>();
-        services.AddScoped<ITokenLogic, TokenLogic>();
+        services.AddScoped<IAuthLogic, AuthLogic>();
+        services.AddScoped<ISessionLogic, SessionLogic>();
         services.AddSingleton<IRateLimitLogic, RateLimitLogic>();
         services.AddScoped<IUserLogic, UserLogic>();
         services.AddScoped<IApiQueryLogic, ApiQueryLogic>();
@@ -45,8 +49,21 @@ public static class DependencyInjection
         services.AddScoped<IItemPrecioLogic, ItemPrecioLogic>();
 
         // Singletons
+        services.AddMemoryCache();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<PasswordLogic>();
+        services.AddSingleton<JwtTokenLogic>();
+        services.AddSingleton<SessionCache>();
+
+        services.Configure<AuthOptions>(configuration.GetSection("Auth"));
+        services.Configure<TurnstileOptions>(configuration.GetSection("Turnstile"));
+        services.AddHttpClient<TurnstileLogic>(client => client.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
 
         // Background Services
+        services.AddHostedService<LegacyPasswordMigrationService>();
+        services.AddHostedService<AuthCleanupService>();
         services.AddHostedService<LogCleanupService>();
 
         // Mapper

@@ -1,81 +1,97 @@
 using Microsoft.EntityFrameworkCore;
+using SkinHolderAPI.DataService.Auth;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
+using System.Data;
+using System.Diagnostics.CodeAnalysis;
 
 namespace SkinHolderAPI.DataService.Users;
 
 public interface IUserDataService
 {
-    public Task<User?> GetByEmailAsync(string username);
-    public Task<User?> GetByIdAsync(int userId);
-    public Task<bool> UpdatePasswordAsync(int userId, string newPasswordHash);
-    public Task<bool> DeactivateUserAsync(int userId);
+    public Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken);
+    public Task<User?> GetByIdAsync(int userId, CancellationToken cancellationToken);
+    public Task<List<User>> GetLegacyPasswordCandidatesAsync(int afterUserId, CancellationToken cancellationToken);
+    public Task<bool> TryWrapPasswordAsync(User user, string wrappedHash, CancellationToken cancellationToken);
+    public Task<bool> TryCreateSessionAsync(User user, string? upgradedHash, Session session, string lockoutKey, CancellationToken cancellationToken);
+    public Task<bool> TryChangePasswordAsync(User user, string passwordHash, Guid sessionId, DateTime now, CancellationToken cancellationToken);
+    public Task<bool> TryDeleteAccountAsync(User user, CancellationToken cancellationToken);
 }
 
-public class UserDataService(SkinHolderDbContext context, ILogger<UserDataService> logger) : IUserDataService
+public class UserDataService(SkinHolderDbContext context, ISessionDataService sessions) : IUserDataService
 {
-    private readonly SkinHolderDbContext _context = context;
-    private readonly ILogger<UserDataService> _logger = logger;
+    public Task<User?> GetByUsernameAsync(string username, CancellationToken cancellationToken) =>
+        context.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Username == username, cancellationToken);
 
-    public async Task<User?> GetByEmailAsync(string username)
+    public Task<User?> GetByIdAsync(int userId, CancellationToken cancellationToken) =>
+        context.Users.AsNoTracking().SingleOrDefaultAsync(user => user.Userid == userId, cancellationToken);
+
+    public Task<List<User>> GetLegacyPasswordCandidatesAsync(int afterUserId, CancellationToken cancellationToken) =>
+        context.Users.AsNoTracking().Where(user => user.Userid > afterUserId && user.Passwordhash.Length == 128)
+            .OrderBy(user => user.Userid).Take(100).ToListAsync(cancellationToken);
+
+    public async Task<bool> TryWrapPasswordAsync(User user, string wrappedHash, CancellationToken cancellationToken) =>
+        await context.Database.ExecuteSqlAsync($"""
+            UPDATE users SET passwordhash = {wrappedHash}
+            WHERE userid = {user.Userid} AND CAST(passwordhash AS BINARY) = {user.Passwordhash}
+            """, cancellationToken) == 1;
+
+    public async Task<bool> TryCreateSessionAsync(User user, string? upgradedHash, Session session, string lockoutKey,
+        CancellationToken cancellationToken)
     {
-        try
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var current = await GetForUpdateAsync(user.Userid, cancellationToken);
+        if (!MatchesCredentials(current, user)) return false;
+
+        if (upgradedHash is not null)
         {
-            return await _context.Users.FirstOrDefaultAsync(u => u.Username == username);
+            context.Users.Attach(current);
+            current.Passwordhash = upgradedHash;
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en GetByEmailAsync para username={Username}", username);
-            return null;
-        }
+
+        context.Sessions.Add(session);
+        await context.SaveChangesAsync(cancellationToken);
+        await context.Loginlockouts.Where(lockout => lockout.Username == lockoutKey).ExecuteDeleteAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
-    public async Task<User?> GetByIdAsync(int userId)
+    public async Task<bool> TryChangePasswordAsync(User user, string passwordHash, Guid sessionId, DateTime now,
+        CancellationToken cancellationToken)
     {
-        try
-        {
-            return await _context.Users.FirstOrDefaultAsync(u => u.Userid == userId);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en GetByIdAsync para userId={UserId}", userId);
-            return null;
-        }
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var current = await GetForUpdateAsync(user.Userid, cancellationToken);
+        if (!MatchesCredentials(current, user)) return false;
+
+        context.Users.Attach(current);
+        current.Passwordhash = passwordHash;
+        await context.SaveChangesAsync(cancellationToken);
+        await sessions.RevokeAllAsync(user.Userid, sessionId, now, "password_changed", cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
-    public async Task<bool> UpdatePasswordAsync(int userId, string newPasswordHash)
+    public async Task<bool> TryDeleteAccountAsync(User user, CancellationToken cancellationToken)
     {
-        try
-        {
-            var user = await _context.Users.FirstOrDefaultAsync(u => u.Userid == userId);
-            if (user == null) return false;
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
+        var current = await GetForUpdateAsync(user.Userid, cancellationToken);
+        if (!MatchesCredentials(current, user)) return false;
 
-            user.Passwordhash = newPasswordHash;
-            await _context.SaveChangesAsync();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en UpdatePasswordAsync para userId={UserId}", userId);
-            return false;
-        }
+        context.Users.Attach(current);
+        current.Isactive = false;
+        await context.SaveChangesAsync(cancellationToken);
+        await sessions.DeleteAllAsync(user.Userid, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
-    public async Task<bool> DeactivateUserAsync(int userId)
+    private async Task<User?> GetForUpdateAsync(int userId, CancellationToken cancellationToken)
     {
-        try
-        {
-            var user = await _context.Users.FirstOrDefaultAsync(u => u.Userid == userId);
-            if (user == null) return false;
-
-            user.Isactive = false;
-            await _context.SaveChangesAsync();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en DeactivateUserAsync para userId={UserId}", userId);
-            return false;
-        }
+        var users = await context.Users.FromSql($"SELECT * FROM users WHERE userid = {userId} FOR UPDATE")
+            .AsNoTracking().ToListAsync(cancellationToken);
+        return users.SingleOrDefault();
     }
+
+    private static bool MatchesCredentials([NotNullWhen(true)] User? current, User verified) =>
+        current is { Isactive: true, Isbanned: false } && current.Passwordhash == verified.Passwordhash;
 }
