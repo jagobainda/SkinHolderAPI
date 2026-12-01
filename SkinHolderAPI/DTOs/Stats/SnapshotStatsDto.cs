@@ -89,16 +89,20 @@ public record ActivityGapDto(RegistroPointDto From, RegistroPointDto To, decimal
     public decimal Hours { get; init; } = Hours;
 }
 
-public record SessionActivityDto(IReadOnlyList<SessionActivityGroupDto> ByClientAndDevice);
+public record SessionActivityDto(
+    IReadOnlyList<SessionActivityGroupDto> ByClientAndDevice,
+    IReadOnlyList<SessionActivityGroupDto> ByClient,
+    IReadOnlyList<ActivityBucketDto> Months);
 
-public record SessionActivityGroupDto(string ClientType, string? Device, int Count);
+public record SessionActivityGroupDto(string ClientType, string? Device, int Count, DateTimeOffset FirstLoginAt,
+    DateTimeOffset LastLoginAt, DateTimeOffset LastUsedAt, int ActiveCount);
 
 public record ActivityDto(
     IReadOnlyList<ActivityBucketDto> Months,
     IReadOnlyList<ActivityBucketDto> Days,
     decimal? AverageIntervalHours,
     ActivityGapDto? LongestGap,
-    SessionActivityDto? Sessions)
+    SessionActivityDto Sessions)
 {
     /// <summary>Mean elapsed time in hours between consecutive snapshots. Null with fewer than two snapshots.</summary>
     public decimal? AverageIntervalHours { get; init; } = AverageIntervalHours;

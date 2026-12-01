@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.Stats;
 using SkinHolderAPI.DTOs.Stats;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Application.Stats;
 
@@ -22,7 +23,8 @@ public interface IStatsLogic
     public Task<RegistroDetailDto?> GetRegistroAsync(int userId, long registroId, string market, CancellationToken cancellationToken);
 }
 
-public partial class StatsLogic(IStatsDataService statsDataService, IOptions<MarketFees> marketFees, IMapper mapper, IConfiguration config, ILogger<StatsLogic> logger)
+public partial class StatsLogic(IStatsDataService statsDataService, IOptions<MarketFees> marketFees, IMapper mapper, IConfiguration config,
+    ILogger<StatsLogic> logger, TimeProvider clock)
     : BaseLogic(mapper, config, logger), IStatsLogic
 {
     private static readonly string[] Granularities = ["day", "week", "month"];
@@ -114,8 +116,13 @@ public partial class StatsLogic(IStatsDataService statsDataService, IOptions<Mar
             StatsMarkets.Map(markets, market => StatsComparisons.Liquidation(holdings, prices, market, marketFees.Value)));
     }
 
-    public async Task<ActivityDto> GetActivityAsync(int userId, StatsDateQuery query, CancellationToken cancellationToken) =>
-        StatsActivity.Build(await statsDataService.GetRegistrosAsync(userId, query.GetBounds(), cancellationToken));
+    public async Task<ActivityDto> GetActivityAsync(int userId, StatsDateQuery query, CancellationToken cancellationToken)
+    {
+        var bounds = query.GetBounds();
+        var registros = await statsDataService.GetRegistrosAsync(userId, bounds, cancellationToken);
+        var sessions = await statsDataService.GetSessionActivityAsync(userId, bounds, cancellationToken);
+        return StatsActivity.Build(registros, sessions, clock.UtcNow());
+    }
 
     public async Task<PageDto<RegistroStatsDto>> GetRegistrosAsync(int userId, StatsPageQuery query, CancellationToken cancellationToken)
     {

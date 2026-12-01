@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
+using SkinHolderAPI.Utils;
 using System.Text.Json;
 
 namespace SkinHolderAPI.DataService.Stats;
@@ -8,6 +9,7 @@ namespace SkinHolderAPI.DataService.Stats;
 public interface IStatsDataService
 {
     public Task<List<RegistroRow>> GetRegistrosAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken);
+    public Task<List<SessionActivityRow>> GetSessionActivityAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken);
     public Task<RegistroRow?> GetLatestRegistroAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken);
     public Task<RegistroRow?> GetLatestAtOrBeforeAsync(int userId, (DateOnly? From, DateOnly? To) bounds, DateTime cutoff, CancellationToken cancellationToken);
     public Task<DateTime?> GetFirstRegistroDateAsync(int userId, CancellationToken cancellationToken);
@@ -24,6 +26,26 @@ public class StatsDataService(SkinHolderDbContext context) : IStatsDataService
 {
     public Task<List<RegistroRow>> GetRegistrosAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
         Project(Registros(userId, bounds).OrderBy(row => row.Fechahora).ThenBy(row => row.Registroid)).ToListAsync(cancellationToken);
+
+    public Task<List<SessionActivityRow>> GetSessionActivityAsync(int userId, (DateOnly? From, DateOnly? To) bounds,
+        CancellationToken cancellationToken)
+    {
+        var query = context.Sessions.AsNoTracking().Where(session => session.Userid == userId);
+        if (bounds.From is { } from)
+        {
+            var start = TimeZoneInfo.ConvertTimeToUtc(from.ToDateTime(TimeOnly.MinValue), SpainTime.Zone);
+            query = query.Where(session => session.Createdat >= start);
+        }
+
+        if (ExclusiveEnd(bounds.To) is { } exclusiveEnd)
+        {
+            var end = TimeZoneInfo.ConvertTimeToUtc(exclusiveEnd, SpainTime.Zone);
+            query = query.Where(session => session.Createdat < end);
+        }
+
+        return query.Select(session => new SessionActivityRow(session.Client, session.Devicename, session.Createdat,
+            session.Lastusedat, session.Expiresat, session.Revokedat)).ToListAsync(cancellationToken);
+    }
 
     public Task<RegistroRow?> GetLatestRegistroAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
         Project(NewestFirst(Registros(userId, bounds))).FirstOrDefaultAsync(cancellationToken);
