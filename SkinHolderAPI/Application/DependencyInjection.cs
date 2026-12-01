@@ -7,7 +7,7 @@ using SkinHolderAPI.Application.ItemPrecio;
 using SkinHolderAPI.Application.Items;
 using SkinHolderAPI.Application.Loggers;
 using SkinHolderAPI.Application.Registros;
-using SkinHolderAPI.Application.Security;
+using SkinHolderAPI.Application.Stats;
 using SkinHolderAPI.Application.UserItems;
 using SkinHolderAPI.Application.Users;
 using SkinHolderAPI.DataService.Apis;
@@ -16,6 +16,7 @@ using SkinHolderAPI.DataService.ItemPrecio;
 using SkinHolderAPI.DataService.Items;
 using SkinHolderAPI.DataService.Log;
 using SkinHolderAPI.DataService.Registros;
+using SkinHolderAPI.DataService.Stats;
 using SkinHolderAPI.DataService.UserItems;
 using SkinHolderAPI.DataService.Users;
 
@@ -35,18 +36,19 @@ public static class DependencyInjection
         services.AddScoped<IUserItemsDataService, UserItemsDataService>();
         services.AddScoped<IRegistrosDataService, RegistrosDataService>();
         services.AddScoped<IItemPrecioDataService, ItemPrecioDataService>();
+        services.AddScoped<IStatsDataService, StatsDataService>();
 
         // BusinessLogics
         services.AddScoped<ILogLogic, LogLogic>();
         services.AddScoped<IAuthLogic, AuthLogic>();
         services.AddScoped<ISessionLogic, SessionLogic>();
-        services.AddSingleton<IRateLimitLogic, RateLimitLogic>();
         services.AddScoped<IUserLogic, UserLogic>();
         services.AddScoped<IApiQueryLogic, ApiQueryLogic>();
         services.AddScoped<IItemsLogic, ItemsLogic>();
         services.AddScoped<IUserItemsLogic, UserItemsLogic>();
         services.AddScoped<IRegistrosLogic, RegistrosLogic>();
         services.AddScoped<IItemPrecioLogic, ItemPrecioLogic>();
+        services.AddScoped<IStatsLogic, StatsLogic>();
 
         // Singletons
         services.AddMemoryCache();
@@ -57,6 +59,10 @@ public static class DependencyInjection
 
         services.Configure<AuthOptions>(configuration.GetSection("Auth"));
         services.Configure<TurnstileOptions>(configuration.GetSection("Turnstile"));
+        services.AddOptions<MarketFees>()
+            .BindConfiguration(nameof(MarketFees))
+            .Validate(fees => fees.IsValid())
+            .ValidateOnStart();
         services.AddHttpClient<TurnstileLogic>(client => client.Timeout = TimeSpan.FromSeconds(10))
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
             .RemoveAllLoggers();
