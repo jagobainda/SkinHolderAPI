@@ -1,8 +1,10 @@
-# Contrato de autenticación SkinHolder v1.2
+# Contrato de autenticación SkinHolder v1.3
+
+**Cambios v1.3** — Turnstile en `PUT /UserSettings/password` para las sesiones que no son `desktop` ni `android`, acción de Turnstile por operación (`login` y `change_password`) y `Turnstile:VerifyAction` en lugar de `Turnstile:ExpectedAction`.
 
 **Cambios v1.2** — Particiones IPv6 `/64`, concurrencia de login, bloqueo compartido con `UserSettings`, revocación en login solo con contraseña correcta, caché negativa de sesiones, limpieza al arrancar y requisitos de despliegue.
 
-**Estado: congelado (v1.2, 2026-12-01).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
+**Estado: congelado (v1.3, 2026-12-03).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
 
 ## Objetivo y amenazas
 
@@ -86,7 +88,7 @@ En los endpoints con Bearer se envía `Authorization: Bearer <accessToken>`. Las
 | `GET /auth/sessions` | Bearer | Global | Sin cuerpo. | `200` lista de sesiones activas ordenada por `lastUsedAt` descendente y, en caso de empate, por `createdAt` descendente. `401` por autenticación y `429 rate_limited`. |
 | `DELETE /auth/sessions/{id}` | Bearer | Global | Sin cuerpo. `id` es el GUID público de la sesión. | `204` al revocar. Revocar la actual equivale a logout. `404 session_not_found` si no existe, es ajena o dejó de estar activa. `401` por autenticación y `429 rate_limited`. |
 | `GET /UserSettings` | Bearer | Global | Sin cuerpo. | `200` perfil existente. `404` con el texto `Usuario no encontrado.` si el perfil no existe. `401` por autenticación y `429 rate_limited`. |
-| `PUT /UserSettings/password` | Bearer | `sensitive` | `currentPassword`, `newPassword`. | `204` tras verificar la contraseña actual, guardar el nuevo hash y revocar las demás sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si la nueva queda fuera de 15..128 o coincide con la actual, o si el cuerpo es inválido. `401` por autenticación. `429` con `locked_out` o `rate_limited`. |
+| `PUT /UserSettings/password` | Bearer | `sensitive` | `currentPassword`, `newPassword`. `turnstileToken` (≤2048 caracteres) obligatorio salvo si la claim `client` de la sesión es `desktop` o `android`. | `204` tras verificar la contraseña actual, guardar el nuevo hash y revocar las demás sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si la nueva queda fuera de 15..128 o coincide con la actual, o si el cuerpo es inválido. `400` con `turnstile_required` o `turnstile_failed`. `401` por autenticación. `429` con `locked_out` o `rate_limited`. `503 turnstile_unavailable`. |
 | `DELETE /UserSettings/account` | Bearer | `sensitive` | `currentPassword`. | `204` tras verificar la contraseña actual, desactivar la cuenta y eliminar todas sus sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si el cuerpo es inválido. `401` por autenticación. `429` con `locked_out` o `rate_limited`. |
 
 `POST /Auth/login` se resuelve a `POST /auth/login` mediante el enrutado habitual. Un cliente antiguo recibe `400 validation_failed` porque falta `client`. `GET /Auth/validate` y `POST /Auth/requestAccess` devuelven `404`. `GET /auth/me` sustituye a la validación antigua. Los JWT antiguos quedan fuera del contrato.
@@ -173,10 +175,10 @@ Respuesta de ejemplo del refresh a las 12:09 UTC.
 { "userId": 42, "username": "usuario.demo", "createdAt": "2025-01-14T16:30:00" }
 ```
 
-`PUT /UserSettings/password`
+`PUT /UserSettings/password` desde una sesión web. Las sesiones `desktop` y `android` omiten `turnstileToken`.
 
 ```json
-{ "currentPassword": "<contraseña actual>", "newPassword": "<nueva contraseña de ejemplo>" }
+{ "currentPassword": "<contraseña actual>", "newPassword": "<nueva contraseña de ejemplo>", "turnstileToken": "XXXX.DUMMY.TOKEN.XXXX" }
 ```
 
 `DELETE /UserSettings/account`
@@ -196,7 +198,7 @@ Los errores con `code` usan ProblemDetails o `ValidationProblemDetails` para `va
 | Estado | `code` | Condición |
 |---|---|---|
 | `400` | `validation_failed` | Cuerpo inválido, JSON mal formado o campos fuera de los límites de validación general. También incluye una contraseña nueva igual a la actual. |
-| `400` | `turnstile_required` | Falta `turnstileToken` en el login web. |
+| `400` | `turnstile_required` | Falta `turnstileToken` en el login web o en un cambio de contraseña que exige Turnstile. |
 | `400` | `turnstile_failed` | El token supera 2048 caracteres o Siteverify no confirma el token, el hostname o la acción requeridos. |
 | `400` | `invalid_current_password` | Contraseña actual incorrecta al cambiarla o al borrar la cuenta. |
 | `401` | `invalid_credentials` | Usuario inexistente, contraseña incorrecta, cuenta inactiva o baneada. |
@@ -226,13 +228,20 @@ La nueva contraseña debe tener entre 15 y 128 unidades UTF-16 (`string.Length`)
 
 ### Turnstile
 
-Solo se verifica para `client=web`. Se acepta explícitamente que Desktop y Android omitan Turnstile y que cualquier cliente pueda declarar un tipo nativo. Mitigan este riesgo el bloqueo por cuenta, los límites por IPv4 o prefijo IPv6 `/64` y el límite compartido de concurrencia de login. El orden del login web es rate limit → Turnstile → bloqueo por cuenta → credenciales. Un fallo de Turnstile deja intacto el contador de la cuenta.
+Se verifica en dos operaciones:
 
-Un `HttpClient` tipado envía un único POST `application/x-www-form-urlencoded` a Siteverify, con timeout de 10 s y sin reintentos. El formulario incluye `secret` (`Turnstile:SecretKey`), `response` (token del widget), `remoteip` (IP real resuelta) e `idempotency_key` (GUID por intento). La API exige `success=true`, un `hostname` de `Turnstile:AllowedHostnames` y `action` igual a `Turnstile:ExpectedAction`. El valor esperado por defecto es `login`.
+- **Login**, solo con `client=web` en el cuerpo y con la acción `login`.
+- **Cambio de contraseña**, con la acción `change_password`. El tipo de cliente sale de la claim firmada `client` del access token y nunca del cuerpo. Turnstile es obligatorio salvo que la claim sea exactamente `desktop` o `android`. Si falta o tiene otro valor, se exige. El borrado de cuenta no usa Turnstile.
 
-Si falta el token web, la API devuelve `400 turnstile_required`. Si supera 2048 caracteres, devuelve `400 turnstile_failed` sin llamar a Siteverify. La API también devuelve `400 turnstile_failed` si la verificación falla. Una respuesta no 2xx, JSON inválido o una excepción, incluido un timeout, devuelve `503 turnstile_unavailable` y rechaza el login. El token de Cloudflare dura 300 s y es de un solo uso, con propagación eventual del canje. Dos verificaciones concurrentes podrían resultar válidas. [Cloudflare Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/).
+Se acepta explícitamente que Desktop y Android omitan Turnstile y que cualquier cliente pueda declarar un tipo nativo en el login. La claim `client` refleja ese tipo declarado, de modo que una sesión abierta como nativa también omite Turnstile al cambiar la contraseña. Mitigan este riesgo el bloqueo por cuenta, los límites por IPv4 o prefijo IPv6 `/64`, el límite compartido de concurrencia de login y el límite `sensitive`, además de que el cambio exige la contraseña actual.
 
-En Development se usan las claves públicas de prueba indicadas en [Configuración y secretos](#configuración-y-secretos). Siteverify sigue ejecutándose. Para el éxito de prueba, Cloudflare responde `hostname=example.com` y omite `action`. Se configura `AllowedHostnames=["example.com"]` y `ExpectedAction=""` para omitir la comprobación de acción en Development. [Claves y respuestas de prueba](https://developers.cloudflare.com/turnstile/troubleshooting/testing/).
+El orden del login web es rate limit → Turnstile → bloqueo por cuenta → credenciales. El del cambio de contraseña es rate limit `sensitive` → validación del cuerpo → nueva contraseña distinta de la actual → Turnstile si se exige → bloqueo por cuenta → contraseña actual → cambio y revocación de las demás sesiones. Un fallo de Turnstile deja intacto el contador de la cuenta y no comprueba la contraseña.
+
+Un `HttpClient` tipado envía un único POST `application/x-www-form-urlencoded` a Siteverify, con timeout de 10 s y sin reintentos. El formulario incluye `secret` (`Turnstile:SecretKey`), `response` (token del widget), `remoteip` (IP real resuelta) e `idempotency_key` (GUID por intento). La API exige `success=true`, un `hostname` de `Turnstile:AllowedHostnames` y, con `Turnstile:VerifyAction=true` (valor por defecto), `action` igual a la acción de la operación: `login` o `change_password`.
+
+Si falta el token web, la API devuelve `400 turnstile_required`. Si supera 2048 caracteres, devuelve `400 turnstile_failed` sin llamar a Siteverify. La API también devuelve `400 turnstile_failed` si la verificación falla. Una respuesta no 2xx, JSON inválido o una excepción, incluido un timeout, devuelve `503 turnstile_unavailable` y rechaza la operación. El token de Cloudflare dura 300 s y es de un solo uso, con propagación eventual del canje. Dos verificaciones concurrentes podrían resultar válidas. [Cloudflare Siteverify](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/).
+
+En Development se usan las claves públicas de prueba indicadas en [Configuración y secretos](#configuración-y-secretos). Siteverify sigue ejecutándose. Para el éxito de prueba, Cloudflare responde `hostname=example.com` y omite `action`. Se configura `AllowedHostnames=["example.com"]` y `VerifyAction=false` para omitir la comprobación de acción en Development. [Claves y respuestas de prueba](https://developers.cloudflare.com/turnstile/troubleshooting/testing/).
 
 ### Bloqueo progresivo por cuenta
 
@@ -271,7 +280,7 @@ Los contadores del limitador nativo son por instancia. El límite compartido de 
 ## Infraestructura HTTP
 
 - `UseForwardedHeaders` abre el pipeline. Procesa `XForwardedFor | XForwardedProto` con `ForwardLimit=1`. Confía en loopback y en las direcciones IP y redes CIDR configuradas en `ReverseProxy:KnownProxies` y `ReverseProxy:KnownIPNetworks`.
-- Los controladores obtienen `sub` con `User.GetUserId()` y `sid` con `User.GetSessionId()` en lugar de analizar a mano los claims. Swashbuckle mantiene OpenAPI con esquema Bearer y comentarios XML (`GenerateDocumentationFile`, `NoWarn 1591`).
+- Los controladores obtienen `sub` con `User.GetUserId()`, `sid` con `User.GetSessionId()` y `client` con `User.GetClient()` en lugar de analizar a mano los claims. Swashbuckle mantiene OpenAPI con esquema Bearer y comentarios XML (`GenerateDocumentationFile`, `NoWarn 1591`).
 - Los logs excluyen contraseñas, tokens, hashes y secretos. Esto abarca los cuerpos y las cabeceras que los transportan.
 
 [Microsoft Learn, ForwardedHeaders](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-11.0) · [KnownIPNetworks](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/10/ipnetwork-knownnetworks-obsolete).
@@ -338,7 +347,7 @@ CREATE TABLE loginlockouts (
 | `Auth:Lockout:ResetHours` | `24` | |
 | `Turnstile:SecretKey` | Configuración por entorno. Development usa el secret público de prueba. | Sí en producción |
 | `Turnstile:AllowedHostnames` | Development `["example.com"]`. En producción, el despliegue fija el dominio de la web. | |
-| `Turnstile:ExpectedAction` | `login`. Development `""`. | |
+| `Turnstile:VerifyAction` | `true`. Development `false`. | |
 | `RateLimiting:{Global,Login,Refresh,Sensitive,External}:{PermitLimit,WindowSeconds}` | Ventana fija. Valores por defecto en [Rate limiting](#rate-limiting). | |
 | `RateLimiting:LoginConcurrency:{PermitLimit,QueueLimit}` | 4 / 20 por defecto. | |
 | `ReverseProxy:KnownProxies` | IPs adicionales de confianza. Loopback por defecto. | |
@@ -364,7 +373,7 @@ dotnet user-secrets set 'ConnectionStrings:LogConnection' 'Server=127.0.0.1;Data
 | Token ya usado | `1x00000000000000000000AA` | `3x0000000000000000000000000000000AA` |
 | Desafío interactivo | `3x00000000000000000000FF` | `1x0000000000000000000000000000000AA` |
 
-En producción se suministran `Jwt__SigningKey`, `Turnstile__SecretKey`, `ConnectionStrings__DefaultConnection` y `ConnectionStrings__LogConnection` como variables de entorno. Para otras claves jerárquicas se usa también `__` como separador, por ejemplo `Jwt__Issuer` y `Turnstile__AllowedHostnames__0`. Los secretos quedan fuera de todos los archivos versionados, incluido `appsettings.Development.json`. Se retiran `Jwt:Key` y `Jwt:ExpiresInMinutes` del contrato.
+En producción se suministran `Jwt__SigningKey`, `Turnstile__SecretKey`, `ConnectionStrings__DefaultConnection` y `ConnectionStrings__LogConnection` como variables de entorno. Para otras claves jerárquicas se usa también `__` como separador, por ejemplo `Jwt__Issuer` y `Turnstile__AllowedHostnames__0`. Los secretos quedan fuera de todos los archivos versionados, incluido `appsettings.Development.json`. Se retiran `Jwt:Key`, `Jwt:ExpiresInMinutes` y `Turnstile:ExpectedAction` (`Turnstile__ExpectedAction`) del contrato.
 
 ## Guía de clientes
 
@@ -389,7 +398,8 @@ En ambos clientes, un `401` de `/auth/refresh` termina el flujo de renovación. 
 2. Una acción o endpoint POST de Astro recibe usuario, contraseña y token del widget Turnstile (`action="login"`). Llama a `http://127.0.0.1:<puerto>/auth/login` con `client=web` y `deviceName` derivado del `User-Agent`. En todas las llamadas a la API, incluidos login, refresh, logout y recursos, el BFF reenvía el `User-Agent` del navegador y sobrescribe `X-Forwarded-For` con una sola IP del cliente, tomada del reverse proxy de confianza. La API hace Siteverify. Tras el éxito, Astro regenera el ID de sesión y conserva los tokens en el servidor.
 3. Antes de llamar a la API, el middleware refresca cuando faltan menos de 60 s para `accessTokenExpiresAt`. Comparte una promesa de renovación por sesión en un mapa en memoria y guarda el nuevo par en la sesión. Si un recurso devuelve `401` con el access token aún vigente, el BFF usa la misma renovación compartida y reintenta la petición una vez. Si el refresh falla en ese flujo o falla el reintento, destruye la sesión de Astro y redirige a `/login`. Un `401` del refresh anticipado también destruye la sesión y redirige a `/login`. Las islas React llaman a `/api/*` del propio Astro. El BFF añade el Bearer al reenviar a la API.
 4. Para todo método distinto de `GET`, `HEAD` y `OPTIONS`, incluidos login y logout, el BFF acepta `Sec-Fetch-Site: same-origin`. Si falta `Sec-Fetch-Site`, exige que `Origin` sea exactamente el origen del sitio. Si faltan ambas cabeceras o la comprobación correspondiente falla, devuelve `403`. El control cubre también los cuerpos JSON.
-5. El logout del navegador es POST a Astro. Astro llama a `POST /auth/logout` con el refresh token completo de su sesión y destruye esa sesión.
+5. El cambio de contraseña monta el widget Turnstile con `action="change_password"`. El BFF reenvía `turnstileToken` a `PUT /UserSettings/password` con el Bearer de una sesión `client=web`.
+6. El logout del navegador es POST a Astro. Astro llama a `POST /auth/logout` con el refresh token completo de su sesión y destruye esa sesión.
 
 [Astro Sessions](https://docs.astro.build/en/guides/sessions/) · [Adaptador Node](https://docs.astro.build/en/guides/integrations-guide/node/) · [Middleware](https://docs.astro.build/en/guides/middleware/) · [checkOrigin](https://docs.astro.build/en/reference/configuration-reference/#securitycheckorigin).
 
@@ -430,7 +440,7 @@ API → Cliente legítimo                401 en la siguiente validación de esa 
 | Envoltura `w1$` desde el arranque y rehash directo al hacer login. | Protege de inmediato los hashes legados existentes y permite migrar a directo cuando vuelve a estar disponible la contraseña original. [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). |
 | Astro 7 y control CSRF del BFF para métodos distintos de `GET`, `HEAD` y `OPTIONS`. | El middleware aplica el mismo criterio a formularios y JSON en login, logout y recursos. [Middleware de Astro](https://docs.astro.build/en/guides/middleware/). |
 | Tokens en la sesión de servidor de Astro y cookie con el ID de sesión. | Mantiene ambos tokens fuera del navegador. La cookie sigue siendo una credencial del BFF. [Astro Sessions](https://docs.astro.build/en/guides/sessions/) · [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). |
-| Turnstile solo en `client=web`. | En clientes nativos se combinan el bloqueo por cuenta, los límites por IP o prefijo y la concurrencia de login. |
+| Turnstile solo en el login web y en el cambio de contraseña de sesiones que no son `desktop` ni `android`. | En clientes nativos se combinan el bloqueo por cuenta, los límites por IP o prefijo y la concurrencia de login. |
 | GamerPay queda fuera del contrato de auth. | RES reportó el cierre del proveedor. La retirada como fuente de precios corresponde a las pistas de precios. [Anuncio de GamerPay recogido por RES](https://x.com/GamerPayGG/status/2049833281282028005). |
 
 ## Referencias

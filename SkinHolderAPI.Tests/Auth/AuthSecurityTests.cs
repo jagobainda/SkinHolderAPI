@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using SkinHolderAPI.Application.Auth;
@@ -138,6 +139,109 @@ public partial class AuthIntegrationTests
     }
 
     [Fact]
+    public async Task ChangePassword_WebSessionRequiresTurnstileWithChangePasswordAction()
+    {
+        await using var host = await AuthTestHost.CreateAsync(TurnstileSettings(), turnstileHandler: () => new ActionTurnstileHandler());
+        using var client = host.CreateClient();
+        using var wrongLoginAction = await LoginWebAsync(client, TurnstileActions.ChangePassword);
+        await AssertProblemAsync(wrongLoginAction, HttpStatusCode.BadRequest, "turnstile_failed");
+        using var login = await LoginWebAsync(client, TurnstileActions.Login);
+        var web = await ReadAsync<TokenResponse>(login);
+
+        using var missing = await ChangePasswordAsync(client, web.AccessToken, AuthTestHost.Password, null);
+        await AssertProblemAsync(missing, HttpStatusCode.BadRequest, "turnstile_required");
+        using var loginAction = await ChangePasswordAsync(client, web.AccessToken, AuthTestHost.Password, TurnstileActions.Login);
+        await AssertProblemAsync(loginAction, HttpStatusCode.BadRequest, "turnstile_failed");
+        using var changed = await ChangePasswordAsync(client, web.AccessToken, AuthTestHost.Password, TurnstileActions.ChangePassword);
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+        await LoginAsync(client, ReplacementPassword);
+    }
+
+    [Fact]
+    public async Task ChangePassword_RejectedTurnstileSkipsPasswordCheckAndLockout()
+    {
+        await using var host = await AuthTestHost.CreateAsync(TurnstileSettings(), turnstileHandler: () => new ActionTurnstileHandler());
+        using var client = host.CreateClient();
+        using var login = await LoginWebAsync(client, TurnstileActions.Login);
+        var web = await ReadAsync<TokenResponse>(login);
+        using var wrongLogin = await AttemptLoginAsync(client, AuthTestHost.Username, "incorrecta");
+        await AssertProblemAsync(wrongLogin, HttpStatusCode.Unauthorized, "invalid_credentials");
+
+        using var rejected = await ChangePasswordAsync(client, web.AccessToken, "incorrecta", "rejected");
+
+        await AssertProblemAsync(rejected, HttpStatusCode.BadRequest, "turnstile_failed");
+        Assert.Equal(1, await host.ScalarAsync("SELECT failedattempts FROM loginlockouts"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Desktop")]
+    [InlineData("other")]
+    public async Task ChangePassword_UnknownOrMissingClientClaimRequiresTurnstile(string? clientClaim)
+    {
+        await using var host = await AuthTestHost.CreateAsync(TurnstileSettings(), turnstileHandler: () => new RejectTurnstileHandler());
+        using var client = host.CreateClient();
+        var session = await LoginAsync(client);
+        var handler = new JsonWebTokenHandler();
+        var original = handler.ReadJsonWebToken(session.AccessToken);
+        var claims = new Dictionary<string, object>
+        {
+            ["sub"] = original.Subject,
+            ["sid"] = session.SessionId.ToString()
+        };
+        if (clientClaim is not null) claims["client"] = clientClaim;
+        var token = handler.CreateToken(new SecurityTokenDescriptor
+        {
+            Issuer = original.Issuer,
+            Audience = original.Audiences.Single(),
+            IssuedAt = original.IssuedAt,
+            NotBefore = original.ValidFrom,
+            Expires = original.ValidTo,
+            SigningCredentials = new SigningCredentials(host.SigningKey, SecurityAlgorithms.HmacSha256),
+            Claims = claims
+        });
+
+        using var response = await ChangePasswordAsync(client, token, AuthTestHost.Password, null);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "turnstile_required");
+    }
+
+    [Fact]
+    public async Task ChangePassword_WebSessionIgnoresClientInBody()
+    {
+        await using var host = await AuthTestHost.CreateAsync(TurnstileSettings(), turnstileHandler: () => new ActionTurnstileHandler());
+        using var client = host.CreateClient();
+        using var login = await LoginWebAsync(client, TurnstileActions.Login);
+        var web = await ReadAsync<TokenResponse>(login);
+
+        using var response = await SendAsync(client, HttpMethod.Put, "/UserSettings/password", web.AccessToken,
+            new { currentPassword = AuthTestHost.Password, newPassword = ReplacementPassword, client = "desktop" });
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "turnstile_required");
+    }
+
+    [Theory]
+    [InlineData("desktop")]
+    [InlineData("android")]
+    public async Task ChangePassword_NativeSessionSkipsTurnstile(string clientType)
+    {
+        await using var host = await AuthTestHost.CreateAsync(TurnstileSettings(), turnstileHandler: () => new RejectTurnstileHandler());
+        using var client = host.CreateClient();
+        using var login = await SendAsync(client, HttpMethod.Post, "/auth/login", body: new
+        {
+            username = AuthTestHost.Username,
+            password = AuthTestHost.Password,
+            client = clientType
+        });
+        var session = await ReadAsync<TokenResponse>(login);
+
+        using var changed = await ChangePasswordAsync(client, session.AccessToken, AuthTestHost.Password, null);
+
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+    }
+
+    [Fact]
     public async Task Login_DisabledUserIsRevokedOnlyAfterCorrectPassword()
     {
         await using var host = await AuthTestHost.CreateAsync();
@@ -226,9 +330,45 @@ public partial class AuthIntegrationTests
         Assert.Equal(1, await host.ScalarAsync("SELECT failedattempts FROM loginlockouts WHERE username = 'current.lockout'"));
     }
 
+    private const string ReplacementPassword = "contraseña completamente distinta";
+
+    private static Dictionary<string, string?> TurnstileSettings() => new()
+    {
+        ["Turnstile:SecretKey"] = "test-placeholder",
+        ["Turnstile:AllowedHostnames:0"] = "example.com"
+    };
+
+    private static Task<HttpResponseMessage> LoginWebAsync(HttpClient client, string turnstileToken) =>
+        SendAsync(client, HttpMethod.Post, "/auth/login", body: new
+        {
+            username = AuthTestHost.Username,
+            password = AuthTestHost.Password,
+            client = "web",
+            turnstileToken
+        });
+
+    private static Task<HttpResponseMessage> ChangePasswordAsync(HttpClient client, string accessToken, string currentPassword,
+        string? turnstileToken) =>
+        SendAsync(client, HttpMethod.Put, "/UserSettings/password", accessToken,
+            new { currentPassword, newPassword = ReplacementPassword, turnstileToken });
+
     private sealed class RejectTurnstileHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { success = false }) });
+    }
+
+    private sealed class ActionTurnstileHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var form = Assert.IsType<FormUrlEncodedContent>(request.Content);
+            var token = QueryHelpers.ParseQuery(await form.ReadAsStringAsync(cancellationToken))["response"].ToString();
+            var success = token is TurnstileActions.Login or TurnstileActions.ChangePassword;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { success, hostname = "example.com", action = token })
+            };
+        }
     }
 }

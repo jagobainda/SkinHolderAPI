@@ -25,18 +25,18 @@ public class UserSettingsController(IUserLogic userLogic) : ControllerBase
         return Ok(userInfo);
     }
 
-    /// <summary>Cambia la contraseña actual y revoca las demás sesiones del usuario.</summary>
-    /// <response code="429">Cuenta temporalmente bloqueada (locked_out) o límite de peticiones alcanzado (rate_limited).</response>
     [HttpPut("password")]
     [EnableRateLimiting(RateLimitPolicies.Sensitive)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken cancellationToken)
     {
         if (dto.CurrentPassword == dto.NewPassword)
             return AuthHttp.AuthValidationProblem("newPassword", "La nueva contraseña debe ser distinta de la actual.");
 
-        var error = await userLogic.ChangePasswordAsync(User.GetUserId(), User.GetSessionId(), dto, cancellationToken);
+        var error = await userLogic.ChangePasswordAsync(User.GetUserId(), User.GetSessionId(), User.GetClient(), HttpContext.RemoteIp(), dto,
+            cancellationToken);
         return error is null ? NoContent() : this.AuthProblem(error);
     }
 

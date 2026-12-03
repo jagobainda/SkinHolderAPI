@@ -29,7 +29,7 @@ public class TurnstileLogicTests
         });
         using var client = new HttpClient(handler);
 
-        var result = await Create(client).VerifyAsync(WidgetToken, IpAddress, TestContext.Current.CancellationToken);
+        var result = await Create(client).VerifyAsync(WidgetToken, TurnstileActions.Login, IpAddress, TestContext.Current.CancellationToken);
 
         Assert.Null(result);
         Assert.Equal(1, handler.RequestCount);
@@ -45,19 +45,33 @@ public class TurnstileLogicTests
         var handler = new SiteverifyHandler((_, _) => Task.FromResult(Respond(body)));
         using var client = new HttpClient(handler);
 
-        var result = await Create(client).VerifyAsync(WidgetToken, IpAddress, TestContext.Current.CancellationToken);
+        var result = await Create(client).VerifyAsync(WidgetToken, TurnstileActions.Login, IpAddress, TestContext.Current.CancellationToken);
 
         Assert.Equal(AuthErrors.TurnstileFailed, result);
         Assert.Equal(1, handler.RequestCount);
     }
 
     [Fact]
-    public async Task Verify_EmptyExpectedActionAcceptsDevelopmentResponse()
+    public async Task Verify_ComparesTheActionRequestedByTheCaller()
     {
         using var client = new HttpClient(new SiteverifyHandler((_, _) =>
-            Task.FromResult(Respond("""{"success":true,"hostname":"example.com"}"""))));
+            Task.FromResult(Respond("""{"success":true,"hostname":"example.com","action":"change_password"}"""))));
+        var checker = Create(client);
+        var cancellationToken = TestContext.Current.CancellationToken;
 
-        var result = await Create(client, "").VerifyAsync(WidgetToken, IpAddress, TestContext.Current.CancellationToken);
+        Assert.Null(await checker.VerifyAsync(WidgetToken, TurnstileActions.ChangePassword, IpAddress, cancellationToken));
+        Assert.Equal(AuthErrors.TurnstileFailed, await checker.VerifyAsync(WidgetToken, TurnstileActions.Login, IpAddress, cancellationToken));
+    }
+
+    [Theory]
+    [InlineData("""{"success":true,"hostname":"example.com"}""")]
+    [InlineData("""{"success":true,"hostname":"example.com","action":"login"}""")]
+    public async Task Verify_DisabledActionCheckAcceptsDevelopmentResponse(string body)
+    {
+        using var client = new HttpClient(new SiteverifyHandler((_, _) => Task.FromResult(Respond(body))));
+
+        var result = await Create(client, verifyAction: false)
+            .VerifyAsync(WidgetToken, TurnstileActions.ChangePassword, IpAddress, TestContext.Current.CancellationToken);
 
         Assert.Null(result);
     }
@@ -71,7 +85,7 @@ public class TurnstileLogicTests
         var handler = new SiteverifyHandler((_, _) => Task.FromResult(Respond(body, status)));
         using var client = new HttpClient(handler);
 
-        var result = await Create(client).VerifyAsync(WidgetToken, IpAddress, TestContext.Current.CancellationToken);
+        var result = await Create(client).VerifyAsync(WidgetToken, TurnstileActions.Login, IpAddress, TestContext.Current.CancellationToken);
 
         Assert.Equal(AuthErrors.TurnstileUnavailable, result);
         Assert.Equal(1, handler.RequestCount);
@@ -83,7 +97,7 @@ public class TurnstileLogicTests
         var handler = new SiteverifyHandler((_, _) => throw new HttpRequestException());
         using var client = new HttpClient(handler);
 
-        var result = await Create(client).VerifyAsync(WidgetToken, IpAddress, TestContext.Current.CancellationToken);
+        var result = await Create(client).VerifyAsync(WidgetToken, TurnstileActions.Login, IpAddress, TestContext.Current.CancellationToken);
 
         Assert.Equal(AuthErrors.TurnstileUnavailable, result);
         Assert.Equal(1, handler.RequestCount);
@@ -99,7 +113,7 @@ public class TurnstileLogicTests
         });
         using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(100) };
 
-        var result = await Create(client).VerifyAsync(WidgetToken, IpAddress, TestContext.Current.CancellationToken);
+        var result = await Create(client).VerifyAsync(WidgetToken, TurnstileActions.Login, IpAddress, TestContext.Current.CancellationToken);
 
         Assert.Equal(AuthErrors.TurnstileUnavailable, result);
         Assert.Equal(1, handler.RequestCount);
@@ -113,13 +127,14 @@ public class TurnstileLogicTests
         var checker = Create(client);
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        Assert.Equal(AuthErrors.TurnstileRequired, await checker.VerifyAsync(null, IpAddress, cancellationToken));
-        Assert.Equal(AuthErrors.TurnstileFailed, await checker.VerifyAsync(new string('t', 2049), IpAddress, cancellationToken));
+        Assert.Equal(AuthErrors.TurnstileRequired, await checker.VerifyAsync(null, TurnstileActions.ChangePassword, IpAddress, cancellationToken));
+        Assert.Equal(AuthErrors.TurnstileFailed,
+            await checker.VerifyAsync(new string('t', 2049), TurnstileActions.ChangePassword, IpAddress, cancellationToken));
         Assert.Equal(0, handler.RequestCount);
     }
 
-    private static TurnstileLogic Create(HttpClient client, string expectedAction = "login") => new(client,
-        Options.Create(new TurnstileOptions { SecretKey = Secret, AllowedHostnames = ["example.com"], ExpectedAction = expectedAction }));
+    private static TurnstileLogic Create(HttpClient client, bool verifyAction = true) => new(client,
+        Options.Create(new TurnstileOptions { SecretKey = Secret, AllowedHostnames = ["example.com"], VerifyAction = verifyAction }));
 
     private static HttpResponseMessage Respond(string body, HttpStatusCode status = HttpStatusCode.OK) => new(status)
     {

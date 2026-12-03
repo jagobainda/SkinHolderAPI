@@ -11,4 +11,6 @@ public class ChangePasswordDto
     [Required(AllowEmptyStrings = true)]
     [StringLength(128, MinimumLength = 15)]
     public string NewPassword { get; set; } = string.Empty;
+
+    public string? TurnstileToken { get; set; }
 }

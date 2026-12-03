@@ -12,6 +12,8 @@ public static class ClaimsPrincipalExtensions
     public static Guid GetSessionId(this ClaimsPrincipal user) =>
         Guid.ParseExact(user.FindFirstValue(JwtRegisteredClaimNames.Sid)!, "D");
 
+    public static string? GetClient(this ClaimsPrincipal user) => user.FindFirstValue("client");
+
     public static bool TryGetUserId(this ClaimsPrincipal user, out int userId) =>
         int.TryParse(user.FindFirstValue(JwtRegisteredClaimNames.Sub), NumberStyles.None, CultureInfo.InvariantCulture,
             out userId) && userId > 0;

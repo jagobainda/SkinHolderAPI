@@ -45,5 +45,5 @@ public class TurnstileOptions
 
     public string[] AllowedHostnames { get; set; } = [];
 
-    public string ExpectedAction { get; set; } = string.Empty;
+    public bool VerifyAction { get; set; } = true;
 }

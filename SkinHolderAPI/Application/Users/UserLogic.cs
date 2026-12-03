@@ -10,12 +10,13 @@ namespace SkinHolderAPI.Application.Users;
 public interface IUserLogic
 {
     public Task<UserInfoDto?> GetUserInfoAsync(int userId, CancellationToken cancellationToken);
-    public Task<AuthError?> ChangePasswordAsync(int userId, Guid sessionId, ChangePasswordDto dto, CancellationToken cancellationToken);
+    public Task<AuthError?> ChangePasswordAsync(int userId, Guid sessionId, string? client, string ipAddress, ChangePasswordDto dto,
+        CancellationToken cancellationToken);
     public Task<AuthError?> DeleteAccountAsync(int userId, DeleteAccountDto dto, CancellationToken cancellationToken);
 }
 
 public class UserLogic(IUserDataService users, PasswordLogic passwords, LoginLockoutLogic lockouts, SessionCache sessionCache,
-    TimeProvider clock) : IUserLogic
+    TurnstileLogic turnstile, TimeProvider clock) : IUserLogic
 {
     public async Task<UserInfoDto?> GetUserInfoAsync(int userId, CancellationToken cancellationToken)
     {
@@ -28,10 +29,19 @@ public class UserLogic(IUserDataService users, PasswordLogic passwords, LoginLoc
         };
     }
 
-    public Task<AuthError?> ChangePasswordAsync(int userId, Guid sessionId, ChangePasswordDto dto, CancellationToken cancellationToken) =>
-        WithCurrentPasswordAsync(userId, dto.CurrentPassword, (user, key) =>
+    public async Task<AuthError?> ChangePasswordAsync(int userId, Guid sessionId, string? client, string ipAddress, ChangePasswordDto dto,
+        CancellationToken cancellationToken)
+    {
+        if (client is not ("desktop" or "android"))
+        {
+            var error = await turnstile.VerifyAsync(dto.TurnstileToken, TurnstileActions.ChangePassword, ipAddress, cancellationToken);
+            if (error is not null) return error;
+        }
+
+        return await WithCurrentPasswordAsync(userId, dto.CurrentPassword, (user, key) =>
             users.TryChangePasswordAsync(user, passwords.Hash(user, dto.NewPassword), sessionId, clock.UtcNow(), key, cancellationToken),
             cancellationToken);
+    }
 
     public Task<AuthError?> DeleteAccountAsync(int userId, DeleteAccountDto dto, CancellationToken cancellationToken) =>
         WithCurrentPasswordAsync(userId, dto.CurrentPassword, (user, key) => users.TryDeleteAccountAsync(user, key, cancellationToken),

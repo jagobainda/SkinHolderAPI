@@ -5,7 +5,7 @@ namespace SkinHolderAPI.Application.Auth;
 
 public class TurnstileLogic(HttpClient httpClient, IOptions<TurnstileOptions> options)
 {
-    public async Task<AuthError?> VerifyAsync(string? token, string ipAddress, CancellationToken cancellationToken)
+    public async Task<AuthError?> VerifyAsync(string? token, string expectedAction, string ipAddress, CancellationToken cancellationToken)
     {
         if (token?.Length > 2048) return AuthErrors.TurnstileFailed;
         if (string.IsNullOrWhiteSpace(token)) return AuthErrors.TurnstileRequired;
@@ -33,7 +33,7 @@ public class TurnstileLogic(HttpClient httpClient, IOptions<TurnstileOptions> op
 
             return result.Success.Value && result.Hostname is not null &&
                 settings.AllowedHostnames.Contains(result.Hostname, StringComparer.OrdinalIgnoreCase) &&
-                (settings.ExpectedAction.Length == 0 || result.Action == settings.ExpectedAction)
+                (!settings.VerifyAction || result.Action == expectedAction)
                 ? null
                 : AuthErrors.TurnstileFailed;
         }

@@ -28,7 +28,7 @@ public class AuthLogic(
     {
         if (request.Client == "web")
         {
-            var error = await turnstile.VerifyAsync(request.TurnstileToken, ipAddress, cancellationToken);
+            var error = await turnstile.VerifyAsync(request.TurnstileToken, TurnstileActions.Login, ipAddress, cancellationToken);
             if (error is not null) return (null, error);
         }
 
