@@ -28,30 +28,6 @@ public static class StatsHoldings
     public static ChangeDto? ValueChange(PriceRow? current, PriceRow? baseline, long quantity, string market) =>
         StatsSeries.Change(current.Price(market) * quantity, baseline.Price(market) * quantity);
 
-    public static PositionsDto ProfitLoss(IEnumerable<HoldingPosition> holdings, IReadOnlyDictionary<int, PriceRow> prices, string market)
-    {
-        var profit = new PositionGroupDto(0, 0, 0);
-        var loss = new PositionGroupDto(0, 0, 0);
-        var even = new PositionGroupDto(0, 0, 0);
-        var unpriced = 0;
-        foreach (var holding in holdings)
-        {
-            if (prices.GetValueOrDefault(holding.ItemId).Price(market) is not { } price)
-            {
-                unpriced++;
-                continue;
-            }
-
-            var value = price * holding.Quantity;
-            var change = value - holding.Invested;
-            if (change > 0) profit = Add(profit, value, change);
-            else if (change < 0) loss = Add(loss, value, change);
-            else even = Add(even, value, change);
-        }
-
-        return new PositionsDto(profit, loss, even, unpriced);
-    }
-
     public static MarketMoversDto Movers(IEnumerable<HoldingPosition> holdings, IReadOnlyDictionary<int, PriceRow> current,
         IReadOnlyDictionary<int, PriceRow> baseline, string market, int limit)
     {
@@ -68,9 +44,7 @@ public static class StatsHoldings
 
         return new MarketMoversDto(
             risers.OrderByDescending(row => row.Change.Percent).ThenBy(row => row.ItemId).Take(limit).ToArray(),
-            fallers.OrderBy(row => row.Change.Percent).ThenBy(row => row.ItemId).Take(limit).ToArray(),
-            risers.OrderByDescending(row => row.Change.Absolute).ThenBy(row => row.ItemId).Take(limit).ToArray(),
-            fallers.OrderBy(row => row.Change.Absolute).ThenBy(row => row.ItemId).Take(limit).ToArray());
+            fallers.OrderBy(row => row.Change.Percent).ThenBy(row => row.ItemId).Take(limit).ToArray());
     }
 
     public static MarketCompositionDto Composition(IEnumerable<(HoldingPosition Holding, ItemCategoryDto Category)> items,
@@ -115,7 +89,4 @@ public static class StatsHoldings
 
         return new ConcentrationDto(Top(1), Top(5), Top(10), hhi, pareto);
     }
-
-    private static PositionGroupDto Add(PositionGroupDto group, decimal value, decimal change) =>
-        new(group.Count + 1, group.Value + value, group.ProfitLoss + change);
 }

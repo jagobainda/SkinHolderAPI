@@ -8,7 +8,7 @@ namespace SkinHolderAPI.Tests.Stats;
 public class StatsLogicTests
 {
     [Fact]
-    public async Task Items_PageCurrentHoldingsAndUseOnlyTheSelectedSnapshotsAndItemExtrema()
+    public async Task Items_PageCurrentHoldingsAndUseOnlyTheSelectedSnapshots()
     {
         var data = new PortfolioStub();
         var logic = CreateLogic(data);
@@ -28,27 +28,19 @@ public class StatsLogicTests
         var holding = Assert.Single(second.Holdings.Items);
         Assert.Equal(2, holding.ItemId);
         var steam = holding.Markets["steam"];
-        Assert.Equal(25m, steam.WeightPercent);
-        Assert.Equal(new ChangeDto(5m, 5m / 45m * 100m), steam.Changes["previous"]);
-        Assert.Equal(-10m, steam.Changes["7d"]?.Absolute);
+        Assert.Equal(["7d", "30d"], steam.Changes.Keys);
+        Assert.Equal(new ChangeDto(-10m, -10m / 60m * 100m), steam.Changes["7d"]);
         Assert.Equal(20m, steam.Changes["30d"]?.Absolute);
-        Assert.Equal(5, second.Baselines["previous"]?.RegistroId);
+        Assert.Equal(["7d", "30d"], second.Baselines.Keys);
         Assert.Equal(4, second.Baselines["7d"]?.RegistroId);
         Assert.Equal(new DateTimeOffset(2024, 6, 3, 12, 0, 0, TimeSpan.FromHours(2)), second.Baselines["7d"]?.Date);
         Assert.Equal(3, second.Baselines["30d"]?.RegistroId);
-        Assert.Equal(60m, steam.MaximumPrice?.Value);
-        Assert.Equal(4, steam.MaximumPrice?.Registro.RegistroId);
-        Assert.Equal(30m, steam.MinimumPrice?.Value);
-        Assert.Equal(3, steam.MinimumPrice?.Registro.RegistroId);
-        Assert.Equal(first.Positions["steam"], second.Positions["steam"]);
-        Assert.Equal(new PositionGroupDto(1, 150m, 50m), second.Positions["steam"].Profit);
-        Assert.Equal(new PositionGroupDto(1, 50m, -5m), second.Positions["steam"].Loss);
+        Assert.Equal(-5m, steam.ProfitLoss?.Absolute);
         Assert.Collection(data.PriceRequests,
-            request => AssertPriceRequest(request, [6L], null),
-            request => AssertPriceRequest(request, [5L, 4L, 3L], [1]),
-            request => AssertPriceRequest(request, [6L], null),
-            request => AssertPriceRequest(request, [5L, 4L, 3L], [2]));
-        Assert.Collection(data.ExtremaRequests, ids => Assert.Equal([1], ids), ids => Assert.Equal([2], ids));
+            request => AssertPriceRequest(request, [6L], [1]),
+            request => AssertPriceRequest(request, [4L, 3L], [1]),
+            request => AssertPriceRequest(request, [6L], [2]),
+            request => AssertPriceRequest(request, [4L, 3L], [2]));
     }
 
     [Fact]
@@ -63,34 +55,34 @@ public class StatsLogicTests
             42, new StatsMoversQuery { Market = "steam", Period = "1d" }, cancellationToken);
 
         Assert.Equal(6, summary.LastRegistro?.RegistroId);
-        Assert.Equal(4, summary.Changes["7d"]?.Baseline.RegistroId);
-        Assert.Equal(3, summary.Changes["30d"]?.Baseline.RegistroId);
-        Assert.Equal(2, summary.Changes["90d"]?.Baseline.RegistroId);
-        Assert.Equal(1, summary.Changes["1y"]?.Baseline.RegistroId);
+        Assert.Equal(["7d", "30d", "1y"], summary.Changes.Keys);
+        Assert.Equal(new ChangeDto(20m, 20m / 180m * 100m), summary.Changes["7d"]?.Markets["steam"]);
+        Assert.Equal(80m, summary.Changes["30d"]?.Markets["steam"]?.Absolute);
+        Assert.Equal(150m, summary.Changes["1y"]?.Markets["steam"]?.Absolute);
+        Assert.Equal(new ChangeDto(0m, 0m), summary.Markets["steam"].Drawdown);
         Assert.Equal(6, movers.Registro?.RegistroId);
-        Assert.Equal(summary.Changes["7d"]?.Baseline, movers.Baseline);
+        Assert.Equal(4, movers.Baseline?.RegistroId);
         Assert.Equal(4, dailyMovers.Baseline?.RegistroId);
-        Assert.Equal(1, Assert.Single(movers.Markets["steam"].RisersByValue).ItemId);
-        Assert.Equal(2, Assert.Single(movers.Markets["steam"].FallersByValue).ItemId);
+        Assert.Equal(1, Assert.Single(movers.Markets["steam"].RisersByPercent).ItemId);
+        Assert.Equal(2, Assert.Single(movers.Markets["steam"].FallersByPercent).ItemId);
     }
 
     [Fact]
-    public async Task Markets_RankSoldItemsAndSkipHistoryForOneMarket()
+    public async Task Summary_DrawdownComparesTheLatestTotalWithThePeakOfTheRange()
     {
-        var cancellationToken = TestContext.Current.CancellationToken;
-        var all = await CreateLogic(new PortfolioStub(allowHistory: true)).GetMarketsAsync(42, new StatsQuery(), cancellationToken);
-        var single = await CreateLogic(new PortfolioStub()).GetMarketsAsync(42, new StatsQuery { Market = "csfloat" }, cancellationToken);
+        RegistroRow[] history =
+        [
+            new(1, new DateTime(2024, 6, 1, 12, 0, 0), new MarketAmounts(100m, 50m, 0)),
+            new(2, new DateTime(2024, 6, 2, 12, 0, 0), new MarketAmounts(200m, 80m, 0)),
+            new(3, new DateTime(2024, 6, 3, 12, 0, 0), new MarketAmounts(150m, 0, 0))
+        ];
 
-        Assert.Equal(3, all.ComparableItems);
-        Assert.Equal(1, all.Winners["csfloat"]);
-        Assert.Equal(3, all.TopSpreads[0].ItemId);
-        Assert.Equal(480m, all.TopSpreads[0].Spread);
-        Assert.Equal(6, all.History.Count);
-        Assert.Equal(all.Registro, single.Registro);
-        Assert.Empty(single.History);
-        Assert.Empty(single.TopSpreads);
-        Assert.Equal(120m, single.Liquidation["csfloat"].GrossPricedValue);
-        Assert.Equal(3, single.Liquidation["csfloat"].PricedUnits);
+        var summary = await CreateLogic(new PortfolioStub(allowHistory: true, history)).GetSummaryAsync(
+            42, new StatsQuery(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(new ChangeDto(-50m, -25m), summary.Markets["steam"].Drawdown);
+        Assert.Null(summary.Markets["gamerpay"].Value);
+        Assert.Null(summary.Markets["gamerpay"].Drawdown);
     }
 
     private static StatsLogic CreateLogic(PortfolioStub data) =>
@@ -102,7 +94,7 @@ public class StatsLogicTests
         Assert.Equal(items, request.Items);
     }
 
-    private sealed class PortfolioStub(bool allowHistory = false) : IStatsDataService
+    private sealed class PortfolioStub(bool allowHistory = false, RegistroRow[]? history = null) : IStatsDataService
     {
         public Task<List<SessionActivityRow>> GetSessionActivityAsync(int userId, (DateOnly? From, DateOnly? To) bounds,
             CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -126,7 +118,6 @@ public class StatsLogicTests
         ];
 
         public List<(long[] Registros, int[]? Items)> PriceRequests { get; } = [];
-        public List<int[]> ExtremaRequests { get; } = [];
 
         public Task<List<RegistroRow>> GetRegistrosAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken)
         {
@@ -171,21 +162,10 @@ public class StatsLogicTests
             return Task.FromResult(Prices.Where(row => registroIds.Contains(row.RegistroId) && (itemIds == null || itemIds.Contains(row.ItemId))).ToList());
         }
 
-        public Task<List<PriceExtremesRow>> GetPriceExtremesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, int[] itemIds, IReadOnlyList<string> markets, CancellationToken cancellationToken)
+        private IEnumerable<RegistroRow> Within(int userId, (DateOnly? From, DateOnly? To) bounds)
         {
             Assert.Equal(42, userId);
-            Assert.Equal(new DateOnly(2024, 6, 10), bounds.To);
-            Assert.Equal("steam", Assert.Single(markets));
-            ExtremaRequests.Add(itemIds);
-            return Task.FromResult(itemIds.Select<int, PriceExtremesRow>(id => id == 1
-                ? new(1, "steam", 50m, 6, Registros[5].Date, 38m, 3, Registros[2].Date)
-                : new(2, "steam", 60m, 4, Registros[3].Date, 30m, 3, Registros[2].Date)).ToList());
-        }
-
-        private static IEnumerable<RegistroRow> Within(int userId, (DateOnly? From, DateOnly? To) bounds)
-        {
-            Assert.Equal(42, userId);
-            return Registros.Where(row =>
+            return (history ?? Registros).Where(row =>
             {
                 var day = DateOnly.FromDateTime(row.Date);
                 return !(day < bounds.From || day > bounds.To);

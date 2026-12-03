@@ -23,11 +23,10 @@ public class StatsController(IStatsLogic statsLogic) : ControllerBase
     public async Task<ActionResult<StatsSummaryDto>> GetSummaryAsync([FromQuery] StatsQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetSummaryAsync(User.GetUserId(), query, cancellationToken));
 
-    /// <summary>Returns the portfolio time series, drawdowns and returns by Madrid calendar day, week and month.</summary>
     [HttpGet("evolution")]
     [ProducesResponseType<EvolutionDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
-    public async Task<ActionResult<EvolutionDto>> GetEvolutionAsync([FromQuery] StatsEvolutionQuery query, CancellationToken cancellationToken) =>
+    public async Task<ActionResult<EvolutionDto>> GetEvolutionAsync([FromQuery] StatsQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetEvolutionAsync(User.GetUserId(), query, cancellationToken));
 
     /// <summary>Estimates each item's contribution to a change between two of the current user's snapshots.</summary>
@@ -51,14 +50,6 @@ public class StatsController(IStatsLogic statsLogic) : ControllerBase
         return attribution == null ? NotFound() : Ok(attribution);
     }
 
-    /// <summary>Compares historical market totals, ranks item spreads and estimates sale proceeds on priced holdings.</summary>
-    [HttpGet("markets")]
-    [ProducesResponseType<MarketsDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
-    public async Task<ActionResult<MarketsDto>> GetMarketsAsync([FromQuery] StatsQuery query, CancellationToken cancellationToken) =>
-        Ok(await statsLogic.GetMarketsAsync(User.GetUserId(), query, cancellationToken));
-
-    /// <summary>Returns a page of current holdings valued at the latest selected snapshot, with historical price and cost metrics.</summary>
     [HttpGet("items")]
     [ProducesResponseType<ItemsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
@@ -73,7 +64,6 @@ public class StatsController(IStatsLogic statsLogic) : ControllerBase
         [FromRoute, Range(1, int.MaxValue)] int itemId, [FromQuery] StatsQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetItemHistoryAsync(User.GetUserId(), itemId, query, cancellationToken));
 
-    /// <summary>Ranks gains and losses by percentage and estimated holding value for the requested lookback.</summary>
     [HttpGet("movers")]
     [ProducesResponseType<MoversDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]

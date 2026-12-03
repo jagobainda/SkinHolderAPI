@@ -20,9 +20,8 @@ public class StatsEndpointTests
 {
     [Theory]
     [InlineData("stats/summary")]
-    [InlineData("stats/evolution?granularity=week")]
+    [InlineData("stats/evolution")]
     [InlineData("stats/attribution?registroId=100")]
-    [InlineData("stats/markets")]
     [InlineData("stats/items")]
     [InlineData("stats/items/1/history")]
     [InlineData("stats/movers")]
@@ -59,8 +58,6 @@ public class StatsEndpointTests
     [InlineData("stats/summary?from=1899-12-31&to=1900-01-01")]
     [InlineData("stats/activity?to=1899-12-31")]
     [InlineData("stats/items?from=2000-01-01")]
-    [InlineData("stats/evolution?granularity=year")]
-    [InlineData("stats/evolution?granularity=")]
     [InlineData("stats/registros?page=0")]
     [InlineData("stats/items?pageSize=101")]
     [InlineData("stats/movers?period=lastWeek")]
@@ -224,9 +221,6 @@ public class StatsEndpointTests
 
         public Task<List<PriceRow>> GetPricesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, long[]? registroIds, int[]? itemIds, CancellationToken cancellationToken) =>
             Task.FromResult<List<PriceRow>>([]);
-
-        public Task<List<PriceExtremesRow>> GetPriceExtremesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, int[] itemIds, IReadOnlyList<string> markets, CancellationToken cancellationToken) =>
-            Task.FromResult<List<PriceExtremesRow>>([]);
 
         private static RegistroRow? Find(int userId, (DateOnly? From, DateOnly? To) bounds)
         {

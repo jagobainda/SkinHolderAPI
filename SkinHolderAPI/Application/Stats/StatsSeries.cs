@@ -20,35 +20,15 @@ public static class StatsSeries
         return new ChangeDto(last - first, Percent(last - first, first));
     }
 
-    public static PortfolioChangeDto? PortfolioChange(RegistroRow current, RegistroRow? baseline, IReadOnlyList<string> markets) =>
-        baseline == null ? null : new PortfolioChangeDto(baseline.Point(),
-            StatsMarkets.Map(markets, market => Change(current.Totals.Price(market), baseline.Totals.Price(market))));
-
-    public static (PriceExtremeDto? Maximum, PriceExtremeDto? Minimum) Extremes(IEnumerable<(RegistroPointDto Registro, decimal? Value)> points)
-    {
-        PriceExtremeDto? maximum = null;
-        PriceExtremeDto? minimum = null;
-        foreach (var (registro, value) in points)
-        {
-            if (value is not { } observed) continue;
-            if (maximum == null || observed > maximum.Value)
-                maximum = new PriceExtremeDto(registro, observed);
-            if (minimum == null || observed < minimum.Value)
-                minimum = new PriceExtremeDto(registro, observed);
-        }
-
-        return (maximum, minimum);
-    }
+    public static IReadOnlyDictionary<string, ChangeDto?> MarketChanges(RegistroRow current, RegistroRow baseline, IReadOnlyList<string> markets) =>
+        StatsMarkets.Map(markets, market => Change(current.Totals.Price(market), baseline.Totals.Price(market)));
 
     public static IReadOnlyDictionary<string, RegistroRow?> Baselines(IReadOnlyList<RegistroRow> rows) =>
         new Dictionary<string, RegistroRow?>
         {
-            ["previous"] = rows.Count > 1 ? rows[^2] : null,
             ["7d"] = FindBaseline(rows, "7d"),
             ["30d"] = FindBaseline(rows, "30d"),
-            ["90d"] = FindBaseline(rows, "90d"),
-            ["1y"] = FindBaseline(rows, "1y"),
-            ["total"] = rows.Count > 1 ? rows[0] : null
+            ["1y"] = FindBaseline(rows, "1y")
         };
 
     public static DateTime PeriodCutoff(DateTime latest, string period) => period switch
@@ -85,12 +65,8 @@ public static class StatsSeries
         var day = DateOnly.FromDateTime(date);
         return granularity switch
         {
-            "week" => day.AddDays(-(((int)day.DayOfWeek + 6) % 7)),
             "month" => new DateOnly(day.Year, day.Month, 1),
             _ => day
         };
     }
-
-    public static (DateOnly Start, RegistroRow Close)[] PeriodCloses(IEnumerable<RegistroRow> rows, string granularity) =>
-        rows.GroupBy(row => Bucket(row.Date, granularity)).Select(period => (period.Key, period.Last())).ToArray();
 }

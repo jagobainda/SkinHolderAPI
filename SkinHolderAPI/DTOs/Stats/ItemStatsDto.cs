@@ -6,10 +6,7 @@ public record ItemMarketDto(
     decimal? Price,
     decimal? Value,
     ChangeDto? ProfitLoss,
-    decimal? WeightPercent,
     IReadOnlyDictionary<string, ChangeDto?> Changes,
-    PriceExtremeDto? MaximumPrice,
-    PriceExtremeDto? MinimumPrice,
     decimal? BreakEven)
 {
     /// <summary>Price at the latest selected snapshot times current quantity. This value is approximate.</summary>
@@ -17,9 +14,6 @@ public record ItemMarketDto(
 
     /// <summary>Compares the estimated snapshot value with the current cost basis.</summary>
     public ChangeDto? ProfitLoss { get; init; } = ProfitLoss;
-
-    /// <summary>Share of the total estimated value of priced current holdings, in percentage points.</summary>
-    public decimal? WeightPercent { get; init; } = WeightPercent;
 
     /// <summary>Estimated change in holding value using current quantity at both dates, with the percentage change in unit price.</summary>
     public IReadOnlyDictionary<string, ChangeDto?> Changes { get; init; } = Changes;
@@ -36,20 +30,11 @@ public record HoldingDto(
     decimal Invested,
     IReadOnlyDictionary<string, ItemMarketDto> Markets);
 
-public record PositionGroupDto(int Count, decimal Value, decimal ProfitLoss)
-{
-    /// <summary>Estimated snapshot value using current holdings. Currency matches the stored prices.</summary>
-    public decimal Value { get; init; } = Value;
-}
-
-public record PositionsDto(PositionGroupDto Profit, PositionGroupDto Loss, PositionGroupDto BreakEven, int UnpricedCount);
-
 public record ItemsDto(
     RegistroPointDto? Registro,
     IReadOnlyDictionary<string, RegistroPointDto?> Baselines,
     bool IsApproximation,
-    PageDto<HoldingDto> Holdings,
-    IReadOnlyDictionary<string, PositionsDto> Positions);
+    PageDto<HoldingDto> Holdings);
 
 public record PricedHoldingDto(decimal? Price, decimal? Value)
 {
@@ -67,18 +52,9 @@ public record MoverDto(int ItemId, string Name, long Quantity, ChangeDto Change)
     public ChangeDto Change { get; init; } = Change;
 }
 
-public record MarketMoversDto(
-    IReadOnlyList<MoverDto> RisersByPercent,
-    IReadOnlyList<MoverDto> FallersByPercent,
-    IReadOnlyList<MoverDto> RisersByValue,
-    IReadOnlyList<MoverDto> FallersByValue);
+public record MarketMoversDto(IReadOnlyList<MoverDto> RisersByPercent, IReadOnlyList<MoverDto> FallersByPercent);
 
-public record MoversDto(
-    string Period,
-    RegistroPointDto? Registro,
-    RegistroPointDto? Baseline,
-    bool IsApproximation,
-    IReadOnlyDictionary<string, MarketMoversDto> Markets);
+public record MoversDto(RegistroPointDto? Registro, RegistroPointDto? Baseline, IReadOnlyDictionary<string, MarketMoversDto> Markets);
 
 public record ItemCategoryDto(string Type, string? Wear, bool IsStatTrak, bool IsSouvenir, string? Weapon);
 

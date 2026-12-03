@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
 using SkinHolderAPI.Utils;
-using System.Text.Json;
 
 namespace SkinHolderAPI.DataService.Stats;
 
@@ -19,7 +18,6 @@ public interface IStatsDataService
     public Task<List<HoldingRow>> GetHoldingsAsync(int userId, int? itemId, CancellationToken cancellationToken);
     public Task<HoldingsTotals> GetHoldingsTotalsAsync(int userId, CancellationToken cancellationToken);
     public Task<List<PriceRow>> GetPricesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, long[]? registroIds, int[]? itemIds, CancellationToken cancellationToken);
-    public Task<List<PriceExtremesRow>> GetPriceExtremesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, int[] itemIds, IReadOnlyList<string> markets, CancellationToken cancellationToken);
 }
 
 public class StatsDataService(SkinHolderDbContext context) : IStatsDataService
@@ -123,44 +121,6 @@ public class StatsDataService(SkinHolderDbContext context) : IStatsDataService
 
         return query.Select(row => new PriceRow(row.Itemprecioid, row.Useritem.Itemid, row.Useritem.Item.Nombre, row.Registroid, row.Registro.Fechahora,
             new MarketAmounts(row.Preciosteam, row.Preciogamerpay, row.Preciocsfloat))).ToListAsync(cancellationToken);
-    }
-
-    public Task<List<PriceExtremesRow>> GetPriceExtremesAsync(
-        int userId, (DateOnly? From, DateOnly? To) bounds, int[] itemIds, IReadOnlyList<string> markets, CancellationToken cancellationToken)
-    {
-        if (itemIds.Length == 0) return Task.FromResult<List<PriceExtremesRow>>([]);
-
-        var start = bounds.From?.ToDateTime(TimeOnly.MinValue);
-        var end = ExclusiveEnd(bounds.To);
-        return context.Database.SqlQuery<PriceExtremesRow>($"""
-            WITH snapshots AS (
-                SELECT ui.itemid, r.registroid, r.fechahora, MAX(ip.itemprecioid) AS priceid
-                FROM JSON_TABLE({JsonSerializer.Serialize(itemIds)}, '$[*]' COLUMNS (itemid INT PATH '$')) requested
-                JOIN useritems ui ON ui.itemid = requested.itemid AND ui.userid = {userId}
-                JOIN itemprecio ip ON ip.useritemid = ui.useritemid
-                JOIN registros r ON r.registroid = ip.registroid AND r.userid = {userId}
-                WHERE ({start} IS NULL OR r.fechahora >= {start}) AND ({end} IS NULL OR r.fechahora < {end})
-                GROUP BY ui.itemid, r.registroid, r.fechahora
-            ),
-            prices AS (
-                SELECT s.itemid, s.registroid, s.fechahora, m.market,
-                       CASE m.market WHEN 'steam' THEN ip.preciosteam WHEN 'gamerpay' THEN ip.preciogamerpay ELSE ip.preciocsfloat END AS price
-                FROM snapshots s
-                JOIN itemprecio ip ON ip.itemprecioid = s.priceid
-                CROSS JOIN JSON_TABLE({JsonSerializer.Serialize(markets)}, '$[*]' COLUMNS (market VARCHAR(8) PATH '$')) m
-            )
-            SELECT DISTINCT itemid AS ItemId, market AS Market,
-                   MAX(price) OVER highest AS MaximumPrice,
-                   FIRST_VALUE(registroid) OVER highest AS MaximumRegistroId,
-                   FIRST_VALUE(fechahora) OVER highest AS MaximumDate,
-                   MIN(price) OVER lowest AS MinimumPrice,
-                   FIRST_VALUE(registroid) OVER lowest AS MinimumRegistroId,
-                   FIRST_VALUE(fechahora) OVER lowest AS MinimumDate
-            FROM prices
-            WHERE price > 0
-            WINDOW highest AS (PARTITION BY itemid, market ORDER BY price DESC, fechahora, registroid),
-                   lowest AS (PARTITION BY itemid, market ORDER BY price, fechahora, registroid)
-            """).ToListAsync(cancellationToken);
     }
 
     private IQueryable<Useritem> Holdings(int userId) => context.Useritems.AsNoTracking().Where(row => row.Userid == userId && row.Cantidad > 0);

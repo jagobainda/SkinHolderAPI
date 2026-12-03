@@ -17,5 +17,5 @@ means missing data, not a real price.
 
 - Do not delete the market or its data.
 - Do not treat zero prices as values in statistics.
-- Fee, net value and break-even for GamerPay are not available; see
+- Break-even for GamerPay is not available; see
   [stats.md](../../SkinHolderAPI/docs/stats.md).

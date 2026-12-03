@@ -73,32 +73,12 @@ public class StatsDataServiceTests
 
             var snapshotPrices = await service.GetPricesAsync(1, default, [13, 15], [1], cancellationToken);
             Assert.Equal([103L, 104L, 106L], snapshotPrices.Select(row => row.Id).Order());
-
-            var extremes = await service.GetPriceExtremesAsync(1, bounds, [1, 3], ["steam", "gamerpay", "csfloat"], cancellationToken);
-            Assert.Equal(3, extremes.Count);
-            Assert.All(extremes, row => Assert.Equal(1, row.ItemId));
-            AssertExtremes(extremes.Single(row => row.Market == "steam"), 18m, 12, 8m, 11);
-            AssertExtremes(extremes.Single(row => row.Market == "gamerpay"), 30m, 12, 10m, 13);
-            AssertExtremes(extremes.Single(row => row.Market == "csfloat"), 50m, 15, 20m, 12);
-            Assert.Equal(new DateTime(2024, 2, 8, 12, 0, 0), extremes.Single(row => row.Market == "steam").MaximumDate);
-            Assert.Equal(new DateTime(2024, 2, 1, 8, 0, 0), extremes.Single(row => row.Market == "steam").MinimumDate);
-
-            var allDates = await service.GetPriceExtremesAsync(1, default, [1], ["steam"], cancellationToken);
-            AssertExtremes(Assert.Single(allDates), 1000m, 16, 8m, 11);
-            var otherUser = await service.GetPriceExtremesAsync(2, (null, bounds.Item2), [1], ["steam"], cancellationToken);
-            AssertExtremes(Assert.Single(otherUser), 123m, 20, 123m, 20);
         }
         finally
         {
             using var drop = new MySqlCommand($"DROP DATABASE IF EXISTS `{database}`", admin);
             await drop.ExecuteNonQueryAsync(CancellationToken.None);
         }
-    }
-
-    private static void AssertExtremes(PriceExtremesRow row, decimal maximum, long maximumId, decimal minimum, long minimumId)
-    {
-        Assert.Equal((maximum, maximumId), (row.MaximumPrice, row.MaximumRegistroId));
-        Assert.Equal((minimum, minimumId), (row.MinimumPrice, row.MinimumRegistroId));
     }
 
     private static Task SeedAsync(SkinHolderDbContext context, CancellationToken cancellationToken) =>

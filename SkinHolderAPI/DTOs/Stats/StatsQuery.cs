@@ -27,7 +27,7 @@ public class StatsDateQuery : IValidatableObject
     public (DateOnly? From, DateOnly? To) GetBounds() =>
         (From, To ?? (From.HasValue ? DateOnly.FromDateTime(SpainTime.Now) : null));
 
-    public virtual IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         var (from, to) = GetBounds();
         if (from > to)
@@ -52,17 +52,6 @@ public class StatsPageQuery : StatsQuery
 
     [Range(1, 100)]
     public int PageSize { get; set; } = 50;
-}
-
-public class StatsEvolutionQuery : StatsQuery
-{
-    [DisplayFormat(ConvertEmptyStringToNull = false)]
-    [RegularExpression("^(day|week|month)$")]
-    public string? Granularity { get; set; }
-
-    public override IEnumerable<ValidationResult> Validate(ValidationContext validationContext) =>
-        Granularity == "" ? base.Validate(validationContext).Append(new ValidationResult("Choose day, week or month.", [nameof(Granularity)]))
-            : base.Validate(validationContext);
 }
 
 public class StatsMoversQuery : StatsMarketQuery

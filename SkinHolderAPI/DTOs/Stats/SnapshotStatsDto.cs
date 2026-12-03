@@ -1,6 +1,6 @@
 namespace SkinHolderAPI.DTOs.Stats;
 
-public record RegistroStatsDto(RegistroPointDto Registro, IReadOnlyDictionary<string, decimal?> Totals, PortfolioChangeDto? Previous);
+public record RegistroStatsDto(RegistroPointDto Registro, IReadOnlyDictionary<string, decimal?> Totals, RegistroChangeDto? Previous);
 
 public record RegistroStatsItemDto(int ItemId, string Name, long Quantity, IReadOnlyDictionary<string, PricedHoldingDto> Markets);
 
@@ -27,55 +27,10 @@ public record AttributionMarketDto(ChangeDto? TotalChange, decimal EstimatedCont
 }
 
 public record AttributionDto(
-    RegistroPointDto Registro,
     RegistroPointDto? Baseline,
     bool IsApproximation,
     IReadOnlyList<AttributionItemDto> Items,
     IReadOnlyDictionary<string, AttributionMarketDto> Markets);
-
-public record MarketPairDto(string Market, string ReferenceMarket, decimal? Spread, decimal? Ratio)
-{
-    /// <summary>Market value minus reference market value, in the same currency as the stored totals.</summary>
-    public decimal? Spread { get; init; } = Spread;
-
-    /// <summary>Market value divided by reference market value, as a multiplier.</summary>
-    public decimal? Ratio { get; init; } = Ratio;
-}
-
-public record MarketComparisonPointDto(RegistroPointDto Registro, IReadOnlyList<MarketPairDto> Comparisons);
-
-public record ItemSpreadDto(int ItemId, string Name, decimal Spread, IReadOnlyDictionary<string, decimal?> Prices);
-
-public record MarketSaleFeeDto(decimal BasePercent, decimal? GamePercent, decimal? MinimumFee, string Basis)
-{
-    /// <summary>Base fee rate in percentage points.</summary>
-    public decimal BasePercent { get; init; } = BasePercent;
-
-    /// <summary>Additional game fee rate in percentage points.</summary>
-    public decimal? GamePercent { get; init; } = GamePercent;
-
-    /// <summary>Minimum base fee per sold unit, in the same currency as the stored price.</summary>
-    public decimal? MinimumFee { get; init; } = MinimumFee;
-}
-
-public record LiquidationDto(decimal? GrossPricedValue, decimal? NetValue, MarketSaleFeeDto? SaleFee, long PricedUnits, long HoldingUnits, string? UnavailableReason)
-{
-    /// <summary>Estimated gross value of current units with a price in the selected snapshot.</summary>
-    public decimal? GrossPricedValue { get; init; } = GrossPricedValue;
-
-    /// <summary>Estimated seller proceeds on priced current units after sale fees. Null when fees or unit prices are unavailable.</summary>
-    public decimal? NetValue { get; init; } = NetValue;
-}
-
-public record MarketsDto(
-    RegistroPointDto? Registro,
-    IReadOnlyList<MarketComparisonPointDto> History,
-    IReadOnlyDictionary<string, int> Winners,
-    int ComparableItems,
-    int TiedItems,
-    IReadOnlyList<ItemSpreadDto> TopSpreads,
-    bool IsLiquidationApproximation,
-    IReadOnlyDictionary<string, LiquidationDto> Liquidation);
 
 public record ActivityBucketDto(DateTimeOffset Start, int Count)
 {

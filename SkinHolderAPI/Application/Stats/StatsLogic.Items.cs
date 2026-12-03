@@ -1,6 +1,5 @@
 using SkinHolderAPI.DataService.Stats;
 using SkinHolderAPI.DTOs.Stats;
-using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Application.Stats;
 
@@ -12,23 +11,18 @@ public partial class StatsLogic
         var latest = await statsDataService.GetLatestRegistroAsync(userId, bounds, cancellationToken);
         var baselines = new Dictionary<string, RegistroRow?>
         {
-            ["previous"] = latest == null ? null : await statsDataService.GetPreviousRegistroAsync(userId, latest, bounds, cancellationToken),
             ["7d"] = await GetPeriodBaselineAsync(userId, bounds, latest, "7d", cancellationToken),
             ["30d"] = await GetPeriodBaselineAsync(userId, bounds, latest, "30d", cancellationToken)
         };
         var holdings = await GetPositionsAsync(userId, cancellationToken);
-        var prices = await GetLatestPricesAsync(userId, latest, cancellationToken);
         var selected = Page(holdings, query);
         var itemIds = selected.Select(row => row.ItemId).ToArray();
+        var prices = await GetLatestPricesAsync(userId, latest, itemIds, cancellationToken);
         var baselineIds = baselines.Values.OfType<RegistroRow>().Select(row => row.Id).Distinct().ToArray();
         var baselinePrices = await statsDataService.GetPricesAsync(userId, default, baselineIds, itemIds, cancellationToken);
         var pricesByRegistro = baselinePrices.GroupBy(row => row.RegistroId)
             .ToDictionary(group => group.Key, StatsHoldings.PricesByItem);
         var markets = StatsMarkets.Select(query.Market);
-        var extremes = latest == null ? [] : await statsDataService.GetPriceExtremesAsync(userId, bounds, itemIds, markets, cancellationToken);
-        var extremesByItemMarket = extremes.ToDictionary(row => (row.ItemId, row.Market));
-        var pricedValues = StatsMarkets.Map(markets, market =>
-            holdings.Sum(holding => prices.GetValueOrDefault(holding.ItemId).Price(market) * holding.Quantity));
 
         var items = selected.Select(holding =>
         {
@@ -37,25 +31,18 @@ public partial class StatsLogic
             {
                 var price = current.Price(market);
                 var value = price * holding.Quantity;
-                var extrema = extremesByItemMarket.GetValueOrDefault((holding.ItemId, market));
-                var maximum = extrema == null ? null : new PriceExtremeDto(
-                    new RegistroPointDto(extrema.MaximumRegistroId, SpainTime.ToOffset(extrema.MaximumDate)), extrema.MaximumPrice);
-                var minimum = extrema == null ? null : new PriceExtremeDto(
-                    new RegistroPointDto(extrema.MinimumRegistroId, SpainTime.ToOffset(extrema.MinimumDate)), extrema.MinimumPrice);
                 var changes = baselines.ToDictionary(entry => entry.Key, entry => entry.Value == null
                     ? null
                     : StatsHoldings.ValueChange(current, pricesByRegistro.GetValueOrDefault(entry.Value.Id)?.GetValueOrDefault(holding.ItemId), holding.Quantity, market));
 
-                return new ItemMarketDto(price, value, StatsSeries.Change(value, holding.Invested),
-                    StatsSeries.Percent(value, pricedValues[market]), changes, maximum, minimum, marketFees.Value.BreakEven(market, holding.AveragePrice));
+                return new ItemMarketDto(price, value, StatsSeries.Change(value, holding.Invested), changes, marketFees.Value.BreakEven(market, holding.AveragePrice));
             });
 
             return new HoldingDto(holding.ItemId, holding.Name, holding.Quantity, holding.AveragePrice, holding.Invested, values);
         }).ToArray();
 
         return new ItemsDto(latest?.Point(), baselines.ToDictionary(entry => entry.Key, entry => entry.Value?.Point()),
-            true, new PageDto<HoldingDto>(query.Page, query.PageSize, holdings.Length, items),
-            StatsMarkets.Map(markets, market => StatsHoldings.ProfitLoss(holdings, prices, market)));
+            true, new PageDto<HoldingDto>(query.Page, query.PageSize, holdings.Length, items));
     }
 
     public async Task<ItemHistoryDto> GetItemHistoryAsync(int userId, int itemId, StatsQuery query, CancellationToken cancellationToken)
@@ -78,7 +65,7 @@ public partial class StatsLogic
         var baseline = await GetPeriodBaselineAsync(userId, default, latest, query.Period, cancellationToken);
         var markets = StatsMarkets.Select(query.Market);
         if (latest == null || baseline == null)
-            return new MoversDto(query.Period, latest?.Point(), null, true, StatsMarkets.Map(markets, _ => new MarketMoversDto([], [], [], [])));
+            return new MoversDto(latest?.Point(), null, StatsMarkets.Map(markets, _ => new MarketMoversDto([], [])));
 
         var holdings = await GetPositionsAsync(userId, cancellationToken);
         var prices = await statsDataService.GetPricesAsync(userId, default, [latest.Id, baseline.Id], null, cancellationToken);
@@ -86,7 +73,7 @@ public partial class StatsLogic
         var current = StatsHoldings.PricesByItem(byRegistro[latest.Id]);
         var earlier = StatsHoldings.PricesByItem(byRegistro[baseline.Id]);
 
-        return new MoversDto(query.Period, latest.Point(), baseline.Point(), true,
+        return new MoversDto(latest.Point(), baseline.Point(),
             StatsMarkets.Map(markets, market => StatsHoldings.Movers(holdings, current, earlier, market, query.Limit)));
     }
 
@@ -94,7 +81,7 @@ public partial class StatsLogic
     {
         var latest = await statsDataService.GetLatestRegistroAsync(userId, query.GetBounds(), cancellationToken);
         var holdings = await GetPositionsAsync(userId, cancellationToken);
-        var prices = await GetLatestPricesAsync(userId, latest, cancellationToken);
+        var prices = await GetLatestPricesAsync(userId, latest, null, cancellationToken);
         var categories = holdings.Select(row => (row, ItemCategoryParser.Parse(row.Name))).ToArray();
 
         return new CompositionDto(latest?.Point(), true, StatsMarkets.Map(StatsMarkets.Select(query.Market),
