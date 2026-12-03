@@ -7,35 +7,12 @@ namespace SkinHolderAPI.Application.Apis;
 
 public interface IApiQueryLogic
 {
-    public Task<List<GamerPayItemDto>> GetGamerPayItemPricesAsync(List<string> itemNames);
     public Task<List<CSFloatItemDto>> GetCSFloatItemPricesAsync(List<string> marketHashNames);
 }
 
 public class ApiQueryLogic(IApiQueryDataService apiQueryDataService, IMapper mapper, IConfiguration config, ILogger<ApiQueryLogic> logger) : BaseLogic(mapper, config, logger), IApiQueryLogic
 {
     private readonly IApiQueryDataService _apiQueryDataService = apiQueryDataService;
-
-    public async Task<List<GamerPayItemDto>> GetGamerPayItemPricesAsync(List<string> itemNames)
-    {
-        _logger.LogInformation("GetGamerPayItemPricesAsync llamado con {Count} items", itemNames.Count);
-
-        try
-        {
-            var result = await _apiQueryDataService.GetGamerPayItemPricesAsync(itemNames);
-
-            if (result.Count == 0)
-                _logger.LogWarning("GetGamerPayItemPricesAsync no devolvió resultados para {Count} items solicitados", itemNames.Count);
-            else
-                _logger.LogInformation("GetGamerPayItemPricesAsync completado: {ResultCount}/{RequestedCount} items encontrados", result.Count, itemNames.Count);
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en GetGamerPayItemPricesAsync con {Count} items", itemNames.Count);
-            throw;
-        }
-    }
 
     public async Task<List<CSFloatItemDto>> GetCSFloatItemPricesAsync(List<string> marketHashNames)
     {
