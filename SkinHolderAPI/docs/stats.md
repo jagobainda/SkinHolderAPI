@@ -64,10 +64,6 @@ El histórico de inicios de sesión está sujeto a la política de retención de
 | `MarketFees:SteamMinimumFee` | `0.01` | `>= 0` |
 | `MarketFees:CSFloatSellerFeePercent` | `2` | `0..<100` |
 
-## Despliegue y migración MySQL
-
-Aplica `Utils/Migrations/002_stats_indexes.sql` una sola vez sobre `SkinHolderDB` antes de arrancar la API (es independiente de `Utils/Migrations/001_auth.sql`, pero conviene aplicar ambas migraciones antes del arranque). Crea los cuatro índices compuestos que soportan las consultas de `/stats/*`. Para instalaciones nuevas, `Utils/create_db_mysql.sql` ya incluye esos mismos índices.
-
 ## Estadísticas pendientes de datos
 
 | Estadística | Dato requerido |

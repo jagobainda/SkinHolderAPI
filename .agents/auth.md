@@ -2,7 +2,7 @@
 
 The contract in [SkinHolderAPI/docs/auth.md](../SkinHolderAPI/docs/auth.md) is
 frozen and is the source of truth for tokens, sessions, refresh rotation,
-lockout, rate limits and deployment requirements. Its design decisions are
+lockout and rate limits. Its design decisions are
 recorded there; do not duplicate them here.
 
 - Read the contract before changing anything under `Application/Auth/`,

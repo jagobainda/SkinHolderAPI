@@ -285,13 +285,6 @@ Los contadores del limitador nativo son por instancia. El límite compartido de 
 
 [Microsoft Learn, ForwardedHeaders](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-11.0) · [KnownIPNetworks](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/10/ipnetwork-knownnetworks-obsolete).
 
-### Despliegue
-
-- El reverse proxy debe **sobrescribir `X-Forwarded-For` con la IP real**. Si Cloudflare está en modo proxy, configura `real_ip` con los rangos de Cloudflare o utiliza `CF-Connecting-IP` recibido de un origen de Cloudflare de confianza.
-- En producción la API escucha solo en loopback mediante `ASPNETCORE_URLS=http://127.0.0.1:<puerto>`. El reverse proxy termina TLS y aplica redirección HTTPS y HSTS. Astro accede por HTTP a localhost. La API funciona sin CORS y delega la redirección HTTPS al proxy.
-- Mantén `ASPNETCORE_FORWARDEDHEADERS_ENABLED` sin activar. La aplicación configura los proxies y redes de confianza explícitamente.
-- Producción usa una `Jwt__SigningKey` nueva y credenciales de BD ausentes del historial de Git.
-
 ## Esquema y migración MySQL
 
 Aplica `Utils/Migrations/001_auth.sql` sobre `SkinHolderDB` existente. Primero comprueba duplicados de `username` con la consulta comentada del script y resuélvelos antes del índice único. Aplica el índice y crea las dos tablas antes del primer arranque de la API con sesiones. Para instalaciones nuevas, `Utils/create_db_mysql.sql` incorpora el mismo esquema después de crear `users`. El modelo y el `DbContext` siguen el patrón DB-first. El servicio de arranque envuelve los hashes legados tras aplicar el esquema.
