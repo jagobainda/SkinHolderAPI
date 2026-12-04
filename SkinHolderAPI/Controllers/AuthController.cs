@@ -12,14 +12,14 @@ namespace SkinHolderAPI.Controllers;
 [Authorize]
 public class AuthController(IAuthLogic authLogic, ISessionLogic sessions) : ControllerBase
 {
-    /// <summary>Inicia sesión y emite un par de tokens para el cliente indicado.</summary>
-    /// <response code="429">Cuenta temporalmente bloqueada (locked_out) o límite de peticiones alcanzado (rate_limited).</response>
+    [EndpointSummary("Inicia sesión y emite un par de tokens para el cliente indicado.")]
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Login)]
     [ProducesResponseType<TokenResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized, "application/problem+json")]
+    [ProducesResponseType(StatusCodes.Status429TooManyRequests, Description = "Cuenta temporalmente bloqueada (locked_out) o límite de peticiones alcanzado (rate_limited).")]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     public async Task<IActionResult> Login([FromBody] LoginDto request, CancellationToken cancellationToken)
     {
@@ -34,7 +34,7 @@ public class AuthController(IAuthLogic authLogic, ISessionLogic sessions) : Cont
         return error is null ? Ok(tokens) : this.AuthProblem(error);
     }
 
-    /// <summary>Rota el token de renovación y emite un par de tokens para la misma sesión.</summary>
+    [EndpointSummary("Rota el token de renovación y emite un par de tokens para la misma sesión.")]
     [HttpPost("refresh")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Refresh)]
@@ -47,7 +47,7 @@ public class AuthController(IAuthLogic authLogic, ISessionLogic sessions) : Cont
         return tokens is not null ? Ok(tokens) : this.AuthProblem(AuthErrors.InvalidRefreshToken);
     }
 
-    /// <summary>Cierra la sesión identificada por el token de renovación.</summary>
+    [EndpointSummary("Cierra la sesión identificada por el token de renovación.")]
     [HttpPost("logout")]
     [AllowAnonymous]
     [EnableRateLimiting(RateLimitPolicies.Refresh)]
@@ -59,8 +59,9 @@ public class AuthController(IAuthLogic authLogic, ISessionLogic sessions) : Cont
         return NoContent();
     }
 
-    /// <summary>Cierra todas las sesiones del usuario, incluida la sesión actual.</summary>
+    [EndpointSummary("Cierra todas las sesiones del usuario, incluida la sesión actual.")]
     [HttpPost("logout-all")]
+    [EnableRateLimiting(RateLimitPolicies.Sessions)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> LogoutAll(CancellationToken cancellationToken)
@@ -69,7 +70,7 @@ public class AuthController(IAuthLogic authLogic, ISessionLogic sessions) : Cont
         return NoContent();
     }
 
-    /// <summary>Consulta el perfil del usuario y los datos de la sesión actual.</summary>
+    [EndpointSummary("Consulta el perfil del usuario y los datos de la sesión actual.")]
     [HttpGet("me")]
     [ProducesResponseType<AuthMeDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
@@ -79,15 +80,16 @@ public class AuthController(IAuthLogic authLogic, ISessionLogic sessions) : Cont
         return profile is not null ? Ok(profile) : Challenge();
     }
 
-    /// <summary>Lista las sesiones activas del usuario por orden de uso reciente.</summary>
+    [EndpointSummary("Lista las sesiones activas del usuario por orden de uso reciente.")]
     [HttpGet("sessions")]
     [ProducesResponseType<IReadOnlyList<AuthSessionDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> GetSessions(CancellationToken cancellationToken) =>
         Ok(await sessions.ListAsync(User.GetUserId(), User.GetSessionId(), cancellationToken));
 
-    /// <summary>Revoca una sesión activa del usuario mediante su identificador público.</summary>
+    [EndpointSummary("Revoca una sesión activa del usuario mediante su identificador público.")]
     [HttpDelete("sessions/{id}")]
+    [EnableRateLimiting(RateLimitPolicies.Sessions)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]

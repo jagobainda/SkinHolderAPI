@@ -1,8 +1,10 @@
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
+using SkinHolderAPI.Controllers;
 using SkinHolderAPI.Utils;
 using System.Net;
+using System.Reflection;
 
 namespace SkinHolderAPI.Tests.Auth;
 
@@ -79,6 +81,7 @@ public class RateLimitPoliciesTests
     [InlineData("RateLimiting:Login:WindowSeconds", "-5")]
     [InlineData("RateLimiting:Refresh:PermitLimit", "0")]
     [InlineData("RateLimiting:Sensitive:WindowSeconds", "0")]
+    [InlineData("RateLimiting:Sessions:PermitLimit", "0")]
     [InlineData("RateLimiting:External:PermitLimit", "0")]
     [InlineData("RateLimiting:LoginConcurrency:PermitLimit", "0")]
     [InlineData("RateLimiting:LoginConcurrency:QueueLimit", "-1")]
@@ -90,6 +93,13 @@ public class RateLimitPoliciesTests
         Assert.Throws<InvalidOperationException>(() =>
             RateLimitPolicies.Configure(new RateLimiterOptions(), new ConfigurationBuilder().AddInMemoryCollection(settings).Build()));
     }
+
+    [Theory]
+    [InlineData(nameof(AuthController.DeleteSession), RateLimitPolicies.Sessions)]
+    [InlineData(nameof(AuthController.LogoutAll), RateLimitPolicies.Sessions)]
+    [InlineData(nameof(AuthController.GetSessions), null)]
+    public void AuthController_AppliesSessionsPolicyOnlyToSessionRevocations(string action, string? policy) =>
+        Assert.Equal(policy, typeof(AuthController).GetMethod(action)?.GetCustomAttribute<EnableRateLimitingAttribute>()?.PolicyName);
 
     private static RateLimiterOptions BuildOptions(int globalPermit = 1, int loginPermit = 1)
     {
@@ -106,7 +116,7 @@ public class RateLimitPoliciesTests
             ["RateLimiting:LoginConcurrency:PermitLimit"] = "1",
             ["RateLimiting:LoginConcurrency:QueueLimit"] = "1"
         };
-        foreach (var policy in new[] { "Global", "Login", "Refresh", "Sensitive", "External" })
+        foreach (var policy in new[] { "Global", "Login", "Refresh", "Sensitive", "Sessions", "External" })
         {
             var limit = policy switch
             {

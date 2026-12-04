@@ -1,10 +1,12 @@
-# Contrato de autenticación SkinHolder v1.3
+# Contrato de autenticación SkinHolder v1.4
+
+**Cambios v1.4** — Política `sessions` (`RateLimiting:Sessions`, 10/60 s por usuario autenticado) en `DELETE /auth/sessions/{id}` y `POST /auth/logout-all`, con contador independiente del global y de `sensitive`. `GET /auth/sessions` sigue solo con el límite global.
 
 **Cambios v1.3** — Turnstile en `PUT /UserSettings/password` para las sesiones que no son `desktop` ni `android`, acción de Turnstile por operación (`login` y `change_password`) y `Turnstile:VerifyAction` en lugar de `Turnstile:ExpectedAction`.
 
 **Cambios v1.2** — Particiones IPv6 `/64`, concurrencia de login, bloqueo compartido con `UserSettings`, revocación en login solo con contraseña correcta, caché negativa de sesiones, limpieza al arrancar y requisitos de despliegue.
 
-**Estado: congelado (v1.3, 2026-12-03).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
+**Estado: congelado (v1.4, 2026-12-04).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
 
 ## Objetivo y amenazas
 
@@ -83,10 +85,10 @@ En los endpoints con Bearer se envía `Authorization: Bearer <accessToken>`. Las
 | `POST /auth/login` | Anónima | `login` | `username` (1..30 tras `Trim`), `password` (1..128), `client`. `deviceName` opcional (≤100 caracteres). `turnstileToken` obligatorio para `web` (≤2048 caracteres). La API lo ignora para los clientes nativos. | `200` `TokenResponse`. `400` con `validation_failed`, `turnstile_required` o `turnstile_failed`. `401 invalid_credentials`. `429` con `locked_out` o `rate_limited`. `503 turnstile_unavailable`. |
 | `POST /auth/refresh` | Anónima | `refresh` | `refreshToken`. | `200` `TokenResponse` con el mismo `sessionId`. `400 validation_failed`. `401 invalid_refresh_token` para token inválido, caducado, revocado o reutilizado, o usuario inactivo o baneado. `429 rate_limited`. |
 | `POST /auth/logout` | Anónima | `refresh` | `refreshToken` completo. | `204` idempotente. `400 validation_failed`. `429 rate_limited`. |
-| `POST /auth/logout-all` | Bearer | Global | Sin cuerpo. | `204` tras revocar todas las sesiones. `401` por autenticación y `429 rate_limited`. |
+| `POST /auth/logout-all` | Bearer | `sessions` | Sin cuerpo. | `204` tras revocar todas las sesiones. `401` por autenticación y `429 rate_limited`. |
 | `GET /auth/me` | Bearer | Global | Sin cuerpo. | `200` perfil de la sesión actual. `401` por autenticación y `429 rate_limited`. |
 | `GET /auth/sessions` | Bearer | Global | Sin cuerpo. | `200` lista de sesiones activas ordenada por `lastUsedAt` descendente y, en caso de empate, por `createdAt` descendente. `401` por autenticación y `429 rate_limited`. |
-| `DELETE /auth/sessions/{id}` | Bearer | Global | Sin cuerpo. `id` es el GUID público de la sesión. | `204` al revocar. Revocar la actual equivale a logout. `404 session_not_found` si no existe, es ajena o dejó de estar activa. `401` por autenticación y `429 rate_limited`. |
+| `DELETE /auth/sessions/{id}` | Bearer | `sessions` | Sin cuerpo. `id` es el GUID público de la sesión. | `204` al revocar. Revocar la actual equivale a logout. `404 session_not_found` si no existe, es ajena o dejó de estar activa. `401` por autenticación y `429 rate_limited`. |
 | `GET /UserSettings` | Bearer | Global | Sin cuerpo. | `200` perfil existente. `404` con el texto `Usuario no encontrado.` si el perfil no existe. `401` por autenticación y `429 rate_limited`. |
 | `PUT /UserSettings/password` | Bearer | `sensitive` | `currentPassword`, `newPassword`. `turnstileToken` (≤2048 caracteres) obligatorio salvo si la claim `client` de la sesión es `desktop` o `android`. | `204` tras verificar la contraseña actual, guardar el nuevo hash y revocar las demás sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si la nueva queda fuera de 15..128 o coincide con la actual, o si el cuerpo es inválido. `400` con `turnstile_required` o `turnstile_failed`. `401` por autenticación. `429` con `locked_out` o `rate_limited`. `503 turnstile_unavailable`. |
 | `DELETE /UserSettings/account` | Bearer | `sensitive` | `currentPassword`. | `204` tras verificar la contraseña actual, desactivar la cuenta y eliminar todas sus sesiones. `400 invalid_current_password` si la contraseña actual es incorrecta y `400 validation_failed` si el cuerpo es inválido. `401` por autenticación. `429` con `locked_out` o `rate_limited`. |
@@ -273,6 +275,7 @@ El middleware nativo aplica ventanas fijas a toda la API. `UseRateLimiter()` se 
 | `LoginConcurrency` | Compartida entre todos los logins de la instancia. | 4 simultáneos, 20 en cola por orden de llegada | `POST /auth/login`, encadenado al limitador global. |
 | `refresh` | IP resuelta por ForwardedHeaders. | 30/60 s | `POST /auth/refresh` y `POST /auth/logout`. |
 | `sensitive` | Usuario autenticado. | 5/60 s | `PUT /UserSettings/password` y `DELETE /UserSettings/account`. |
+| `sessions` | Usuario autenticado. | 10/60 s | `DELETE /auth/sessions/{id}` y `POST /auth/logout-all`. |
 | `external` | Usuario autenticado. | 2/60 s | Operaciones de `ApiQuery` que llaman a terceros. |
 
 Los contadores del limitador nativo son por instancia. El límite compartido de login acota las verificaciones simultáneas; los recuentos por ventana conservan su partición. Si la cola de concurrencia está llena, `Retry-After` usa la duración de la ventana global como estimación. [Microsoft Learn, rate limiting](https://learn.microsoft.com/en-us/aspnet/core/performance/rate-limit?view=aspnetcore-11.0).
@@ -280,7 +283,7 @@ Los contadores del limitador nativo son por instancia. El límite compartido de 
 ## Infraestructura HTTP
 
 - `UseForwardedHeaders` abre el pipeline. Procesa `XForwardedFor | XForwardedProto` con `ForwardLimit=1`. Confía en loopback y en las direcciones IP y redes CIDR configuradas en `ReverseProxy:KnownProxies` y `ReverseProxy:KnownIPNetworks`.
-- Los controladores obtienen `sub` con `User.GetUserId()`, `sid` con `User.GetSessionId()` y `client` con `User.GetClient()` en lugar de analizar a mano los claims. Swashbuckle mantiene OpenAPI con esquema Bearer y comentarios XML (`GenerateDocumentationFile`, `NoWarn 1591`).
+- Los controladores obtienen `sub` con `User.GetUserId()`, `sid` con `User.GetSessionId()` y `client` con `User.GetClient()` en lugar de analizar a mano los claims. Swashbuckle mantiene OpenAPI con esquema Bearer, `[EndpointSummary]` en `AuthController` y comentarios XML en el resto (`GenerateDocumentationFile`, `NoWarn 1591`).
 - Los logs excluyen contraseñas, tokens, hashes y secretos. Esto abarca los cuerpos y las cabeceras que los transportan.
 
 [Microsoft Learn, ForwardedHeaders](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-11.0) · [KnownIPNetworks](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/10/ipnetwork-knownnetworks-obsolete).
@@ -341,7 +344,7 @@ CREATE TABLE loginlockouts (
 | `Turnstile:SecretKey` | Configuración por entorno. Development usa el secret público de prueba. | Sí en producción |
 | `Turnstile:AllowedHostnames` | Development `["example.com"]`. En producción, el despliegue fija el dominio de la web. | |
 | `Turnstile:VerifyAction` | `true`. Development `false`. | |
-| `RateLimiting:{Global,Login,Refresh,Sensitive,External}:{PermitLimit,WindowSeconds}` | Ventana fija. Valores por defecto en [Rate limiting](#rate-limiting). | |
+| `RateLimiting:{Global,Login,Refresh,Sensitive,Sessions,External}:{PermitLimit,WindowSeconds}` | Ventana fija. Valores por defecto en [Rate limiting](#rate-limiting). | |
 | `RateLimiting:LoginConcurrency:{PermitLimit,QueueLimit}` | 4 / 20 por defecto. | |
 | `ReverseProxy:KnownProxies` | IPs adicionales de confianza. Loopback por defecto. | |
 | `ReverseProxy:KnownIPNetworks` | CIDR adicionales de confianza. Loopback por defecto. | |

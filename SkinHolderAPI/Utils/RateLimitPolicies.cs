@@ -12,6 +12,7 @@ public static class RateLimitPolicies
     public const string Login = "login";
     public const string Refresh = "refresh";
     public const string Sensitive = "sensitive";
+    public const string Sessions = "sessions";
     public const string External = "external";
 
     public static void Configure(RateLimiterOptions options, IConfiguration configuration)
@@ -46,6 +47,7 @@ public static class RateLimitPolicies
         options.AddPolicy(Login, _ => RateLimitPartition.GetNoLimiter(string.Empty));
         options.AddPolicy(Refresh, CreatePolicy(limits.GetRequiredSection("Refresh"), IpKey));
         options.AddPolicy(Sensitive, CreatePolicy(limits.GetRequiredSection("Sensitive"), UserOrIpKey));
+        options.AddPolicy(Sessions, CreatePolicy(limits.GetRequiredSection("Sessions"), UserOrIpKey));
         options.AddPolicy(External, CreatePolicy(limits.GetRequiredSection("External"), UserOrIpKey));
         options.OnRejected = async (rejection, cancellationToken) =>
         {
