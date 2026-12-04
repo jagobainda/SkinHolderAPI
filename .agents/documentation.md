@@ -34,5 +34,6 @@ code already says.
 The API currently has `///` comments that Swagger consumes through
 `GenerateDocumentationFile` and `IncludeXmlComments` in
 [Program.cs](../SkinHolderAPI/Program.cs). They conflict with the no-comments
-rule and have not been migrated. Do not add new ones. Migrating them to
+rule. `AuthController` already uses `[EndpointSummary]` instead; the other
+controllers have not been migrated. Do not add new ones. Migrating them to
 attributes is a separate, explicitly requested change, not part of other tasks.

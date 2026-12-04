@@ -7,7 +7,7 @@ recorded there; do not duplicate them here.
 
 - Read the contract before changing anything under `Application/Auth/`,
   `DataService/Auth/`, `AuthController`, `UserSettingsController` or the
-  `login`, `refresh` and `sensitive` rate limit policies.
+  `login`, `refresh`, `sensitive` and `sessions` rate limit policies.
 - A change to behavior, endpoints, claims, error `code` values or limits must
   update the contract in the same change, and the desktop, Android and web
   clients must be kept in sync. Call this out when handing off.

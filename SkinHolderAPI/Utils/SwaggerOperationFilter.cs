@@ -18,7 +18,7 @@ public class SwaggerOperationFilter : IOperationFilter
 
         responses["429"] = new OpenApiResponse
         {
-            Description = "Too Many Requests",
+            Description = responses.TryGetValue("429", out var declared) ? declared.Description : "Too Many Requests",
             Headers = new Dictionary<string, IOpenApiHeader>
             {
                 ["Retry-After"] = new OpenApiHeader { Schema = new OpenApiSchema { Type = JsonSchemaType.Integer } }

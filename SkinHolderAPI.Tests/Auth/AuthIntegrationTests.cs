@@ -285,6 +285,40 @@ public partial class AuthIntegrationTests
     }
 
     [Fact]
+    public async Task RateLimiter_SessionsPolicyLimitsRevocationsPerUserIndependentlyOfSessionListAndSensitive()
+    {
+        await using var host = await AuthTestHost.CreateAsync(new() { ["RateLimiting:Sessions:PermitLimit"] = "1" });
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.30");
+        var current = await LoginAsync(client);
+        var other = await LoginAsync(client);
+
+        using var revoked = await SendAsync(client, HttpMethod.Delete, $"/auth/sessions/{other.SessionId}", current.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent, revoked.StatusCode);
+        using var limited = await SendAsync(client, HttpMethod.Post, "/auth/logout-all", current.AccessToken);
+        await AssertProblemAsync(limited, HttpStatusCode.TooManyRequests, "rate_limited");
+        Assert.NotNull(limited.Headers.RetryAfter?.Delta);
+
+        client.DefaultRequestHeaders.Remove("X-Forwarded-For");
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.31");
+        using var otherIp = await SendAsync(client, HttpMethod.Post, "/auth/logout-all", current.AccessToken);
+        await AssertProblemAsync(otherIp, HttpStatusCode.TooManyRequests, "rate_limited");
+
+        client.DefaultRequestHeaders.Remove("X-Forwarded-For");
+        client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.30");
+        await host.AddUserAsync("otro.usuario");
+        var otherUser = await LoginAsync(client, username: "otro.usuario");
+        using var ownQuota = await SendAsync(client, HttpMethod.Post, "/auth/logout-all", otherUser.AccessToken);
+        Assert.Equal(HttpStatusCode.NoContent, ownQuota.StatusCode);
+
+        using var sessions = await SendAsync(client, HttpMethod.Get, "/auth/sessions", current.AccessToken);
+        Assert.Equal(current.SessionId, Assert.Single(await ReadAsync<List<AuthSessionDto>>(sessions)).Id);
+        using var changed = await SendAsync(client, HttpMethod.Put, "/UserSettings/password", current.AccessToken,
+            new { currentPassword = AuthTestHost.Password, newPassword = "contraseña completamente distinta" });
+        Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+    }
+
+    [Fact]
     public async Task AuthRoutes_ValidateJsonAndRemoveLegacyActions()
     {
         await using var host = await AuthTestHost.CreateAsync();
@@ -370,6 +404,8 @@ public partial class AuthIntegrationTests
         var paths = spec.GetProperty("paths");
         Assert.NotNull(paths.GetProperty("/auth/login").GetProperty("post").GetProperty("summary").GetString());
         Assert.NotNull(paths.GetProperty("/auth/me").GetProperty("get").GetProperty("summary").GetString());
+        Assert.Equal("Cuenta temporalmente bloqueada (locked_out) o límite de peticiones alcanzado (rate_limited).",
+            paths.GetProperty("/auth/login").GetProperty("post").GetProperty("responses").GetProperty("429").GetProperty("description").GetString());
     }
 
     private static async Task<TokenResponse> LoginAsync(HttpClient client, string password = AuthTestHost.Password, string username = AuthTestHost.Username)
