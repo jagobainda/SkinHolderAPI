@@ -1,6 +1,80 @@
 @SkinHolderAPI_HostAddress = http://localhost:5071
+@username = usuario.demo
+@password = <contraseña-de-ejemplo>
+@newPassword = <nueva-contraseña-de-ejemplo>
+@accessToken = <access-token>
+@refreshToken = <refresh-token>
+@sessionId = 231282ff-4208-435a-82fe-ba264942c2bf
 
-GET {{SkinHolderAPI_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{SkinHolderAPI_HostAddress}}/auth/login
+Content-Type: application/json
+
+{ "username": "{{username}}", "password": "{{password}}", "client": "desktop", "deviceName": "Equipo de ejemplo" }
 
 ###
+
+POST {{SkinHolderAPI_HostAddress}}/auth/login
+Content-Type: application/json
+
+{
+    "username": "{{username}}",
+    "password": "{{password}}",
+    "client": "web",
+    "deviceName": "Navegador de ejemplo",
+    "turnstileToken": "<token-del-widget>"
+}
+
+###
+
+POST {{SkinHolderAPI_HostAddress}}/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{refreshToken}}" }
+
+###
+
+POST {{SkinHolderAPI_HostAddress}}/auth/logout
+Content-Type: application/json
+
+{ "refreshToken": "{{refreshToken}}" }
+
+###
+
+POST {{SkinHolderAPI_HostAddress}}/auth/logout-all
+Authorization: Bearer {{accessToken}}
+
+###
+
+GET {{SkinHolderAPI_HostAddress}}/auth/me
+Authorization: Bearer {{accessToken}}
+
+###
+
+GET {{SkinHolderAPI_HostAddress}}/auth/sessions
+Authorization: Bearer {{accessToken}}
+
+###
+
+DELETE {{SkinHolderAPI_HostAddress}}/auth/sessions/{{sessionId}}
+Authorization: Bearer {{accessToken}}
+
+###
+
+GET {{SkinHolderAPI_HostAddress}}/UserSettings
+Authorization: Bearer {{accessToken}}
+
+###
+
+PUT {{SkinHolderAPI_HostAddress}}/UserSettings/password
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "currentPassword": "{{password}}", "newPassword": "{{newPassword}}" }
+
+###
+
+DELETE {{SkinHolderAPI_HostAddress}}/UserSettings/account
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "currentPassword": "{{password}}" }

@@ -16,5 +16,7 @@ public partial class User
 
     public virtual ICollection<Registro> Registros { get; set; } = new List<Registro>();
 
+    public virtual ICollection<Session> Sessions { get; set; } = new List<Session>();
+
     public virtual ICollection<Useritem> Useritems { get; set; } = new List<Useritem>();
 }

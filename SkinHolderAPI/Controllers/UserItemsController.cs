@@ -1,9 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SkinHolderAPI.Application.UserItems;
-using SkinHolderAPI.Attributes;
 using SkinHolderAPI.DTOs.UserItemsDto;
-using System.Security.Claims;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Controllers;
 
@@ -14,11 +13,13 @@ public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBas
 {
     public readonly IUserItemsLogic _userItemsLogic = userItemsLogic;
 
+    /// <summary>Consulta las posiciones actuales del usuario.</summary>
     [HttpGet]
-    [Limit(30)]
+    [ProducesResponseType<List<UserItemDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<string>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Get()
     {
-        var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+        var userId = User.GetUserId();
 
         var userItems = await _userItemsLogic.GetUserItemsAsync(userId);
 
@@ -27,11 +28,13 @@ public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBas
         return Ok(userItems);
     }
 
+    /// <summary>Crea una posición para el usuario autenticado.</summary>
     [HttpPost]
-    [Limit(10)]
+    [ProducesResponseType<string>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] UserItemDto userItem)
     {
-        var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+        var userId = User.GetUserId();
 
         if (userId != userItem.Userid) return BadRequest("User ID mismatch.");
 
@@ -44,11 +47,13 @@ public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBas
         return success ? Ok("User item created successfully.") : BadRequest("Failed to create user item.");
     }
 
+    /// <summary>Actualiza una posición del usuario autenticado.</summary>
     [HttpPut]
-    [Limit(40)]
+    [ProducesResponseType<string>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Update([FromBody] UserItemDto userItems)
     {
-        var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+        var userId = User.GetUserId();
 
         if (userId != userItems.Userid) return BadRequest("User ID mismatch.");
 

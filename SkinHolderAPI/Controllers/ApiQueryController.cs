@@ -1,32 +1,24 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using SkinHolderAPI.Application.Apis;
-using SkinHolderAPI.Attributes;
+using SkinHolderAPI.DTOs.ApiQuery;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Controllers;
 
 [ApiController]
 [Route("[controller]")]
 [Authorize]
+[EnableRateLimiting(RateLimitPolicies.External)]
 public class ApiQueryController(IApiQueryLogic apiQueryLogic) : ControllerBase
 {
     private readonly IApiQueryLogic _apiQueryLogic = apiQueryLogic;
 
-    [HttpPost("GetGamerPayPrices")]
-    [Limit(1)]
-    public async Task<IActionResult> GetGamerPayPrices([FromBody] List<string> itemNames)
-    {
-        if (itemNames == null || itemNames.Count == 0) return BadRequest("Item names cannot be null or empty.");
-        if (itemNames.Count > 250) return BadRequest("Too many item names.");
-        if (itemNames.Any(n => string.IsNullOrWhiteSpace(n) || n.Length > 300)) return BadRequest("Invalid item name detected.");
-
-        var prices = await _apiQueryLogic.GetGamerPayItemPricesAsync(itemNames);
-
-        return Ok(prices);
-    }
-
+    /// <summary>Consulta los precios de CSFloat para los ítems indicados.</summary>
     [HttpPost("GetCSFloatPrices")]
-    [Limit(1)]
+    [ProducesResponseType<List<CSFloatItemDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetCSFloatPrices([FromBody] List<string> itemNames)
     {
         if (itemNames == null || itemNames.Count == 0) return BadRequest("Item names cannot be null or empty.");

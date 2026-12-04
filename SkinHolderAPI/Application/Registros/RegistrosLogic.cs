@@ -3,6 +3,7 @@ using SkinHolderAPI.Application.Shared;
 using SkinHolderAPI.DataService.Registros;
 using SkinHolderAPI.DTOs.Registros;
 using SkinHolderAPI.Models;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Application.Registros;
 
@@ -13,7 +14,6 @@ public interface IRegistrosLogic
     public Task<RegistroDto?> GetLastRegistroAsync(int userId);
     public Task<long> CreateRegistroAsync(RegistroDto registroDto);
     public Task<bool> DeleteRegistroAsync(long registroId);
-    public Task<RegistroVarianceStatsDto?> GetVarianceStatsAsync(int userId);
 }
 
 public class RegistrosLogic(IRegistrosDataService registrosDataService, IMapper mapper, IConfiguration config, ILogger<RegistrosLogic> logger) : BaseLogic(mapper, config, logger), IRegistrosLogic
@@ -104,7 +104,7 @@ public class RegistrosLogic(IRegistrosDataService registrosDataService, IMapper 
         try
         {
             var registro = _mapper.Map<Registro>(registroDto);
-            registro.Fechahora = DateTime.Now;
+            registro.Fechahora = SpainTime.Now;
 
             var registroId = await _registrosDataService.CreateRegistroAsync(registro);
 
@@ -150,72 +150,5 @@ public class RegistrosLogic(IRegistrosDataService registrosDataService, IMapper 
             _logger.LogError(ex, "Error en DeleteRegistroAsync para registroId={RegistroId}", registroId);
             throw;
         }
-    }
-
-    public async Task<RegistroVarianceStatsDto?> GetVarianceStatsAsync(int userId)
-    {
-        _logger.LogInformation("GetVarianceStatsAsync llamado para userId={UserId}", userId);
-
-        try
-        {
-            var registros = await _registrosDataService.GetRegistrosAsync(userId);
-
-            if (registros == null || registros.Count < 2)
-            {
-                _logger.LogWarning("GetVarianceStatsAsync: datos insuficientes para userId={UserId} (registros={Count})", userId, registros?.Count ?? 0);
-                return null;
-            }
-
-            var sorted = registros.OrderByDescending(r => r.Fechahora).ToList();
-            var current = sorted[0];
-            var now = DateTime.Now;
-
-            var weekAgo = now.AddDays(-7);
-            var monthAgo = now.AddMonths(-1);
-            var yearAgo = now.AddYears(-1);
-
-            Registro? week = null;
-            Registro? month = null;
-            Registro? year = null;
-
-            foreach (var r in sorted)
-            {
-                if (week == null && r.Fechahora <= weekAgo) week = r;
-                if (month == null && r.Fechahora <= monthAgo) month = r;
-                if (year == null && r.Fechahora <= yearAgo) year = r;
-
-                if (week != null && month != null && year != null) break;
-            }
-
-            var result = new RegistroVarianceStatsDto
-            {
-                WeeklyVariancePercentSteam = Variance(week?.Totalsteam, current.Totalsteam),
-                MonthlyVariancePercentSteam = Variance(month?.Totalsteam, current.Totalsteam),
-                YearlyVariancePercentSteam = Variance(year?.Totalsteam, current.Totalsteam),
-
-                WeeklyVariancePercentGamerPay = Variance(week?.Totalgamerpay, current.Totalgamerpay),
-                MonthlyVariancePercentGamerPay = Variance(month?.Totalgamerpay, current.Totalgamerpay),
-                YearlyVariancePercentGamerPay = Variance(year?.Totalgamerpay, current.Totalgamerpay),
-
-                WeeklyVariancePercentCSFloat = Variance(week?.Totalcsfloat, current.Totalcsfloat),
-                MonthlyVariancePercentCSFloat = Variance(month?.Totalcsfloat, current.Totalcsfloat),
-                YearlyVariancePercentCSFloat = Variance(year?.Totalcsfloat, current.Totalcsfloat)
-            };
-
-            _logger.LogInformation("GetVarianceStatsAsync completado para userId={UserId} con {Count} registros analizados", userId, sorted.Count);
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en GetVarianceStatsAsync para userId={UserId}", userId);
-            throw;
-        }
-    }
-
-    private static double Variance(decimal? oldValue, decimal newValue)
-    {
-        if (!oldValue.HasValue || oldValue.Value == 0) return -101;
-        return (double)(((newValue - oldValue.Value) / oldValue.Value) * 100);
     }
 }

@@ -1,9 +1,9 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using SkinHolderAPI.Application.Users;
-using SkinHolderAPI.Attributes;
 using SkinHolderAPI.DTOs.Users;
-using System.Security.Claims;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Controllers;
 
@@ -12,15 +12,13 @@ namespace SkinHolderAPI.Controllers;
 [Authorize]
 public class UserSettingsController(IUserLogic userLogic) : ControllerBase
 {
-    private readonly IUserLogic _userLogic = userLogic;
-
+    /// <summary>Consulta el perfil del usuario autenticado.</summary>
     [HttpGet]
-    [Limit(10)]
-    public async Task<IActionResult> GetUserInfo()
+    [ProducesResponseType<UserInfoDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<string>(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> GetUserInfo(CancellationToken cancellationToken)
     {
-        var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
-
-        var userInfo = await _userLogic.GetUserInfoAsync(userId);
+        var userInfo = await userLogic.GetUserInfoAsync(User.GetUserId(), cancellationToken);
 
         if (userInfo == null) return NotFound("Usuario no encontrado.");
 
@@ -28,28 +26,29 @@ public class UserSettingsController(IUserLogic userLogic) : ControllerBase
     }
 
     [HttpPut("password")]
-    [Limit(5)]
-    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
+    [EnableRateLimiting(RateLimitPolicies.Sensitive)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto, CancellationToken cancellationToken)
     {
-        var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+        if (dto.CurrentPassword == dto.NewPassword)
+            return AuthHttp.AuthValidationProblem("newPassword", "La nueva contraseña debe ser distinta de la actual.");
 
-        var (success, errorMessage) = await _userLogic.ChangePasswordAsync(userId, dto);
-
-        if (!success) return BadRequest(errorMessage);
-
-        return Ok("Contraseña actualizada correctamente.");
+        var error = await userLogic.ChangePasswordAsync(User.GetUserId(), User.GetSessionId(), User.GetClient(), HttpContext.RemoteIp(), dto,
+            cancellationToken);
+        return error is null ? NoContent() : this.AuthProblem(error);
     }
 
+    /// <summary>Desactiva la cuenta y elimina todas sus sesiones tras verificar la contraseña actual.</summary>
+    /// <response code="429">Cuenta temporalmente bloqueada (locked_out) o límite de peticiones alcanzado (rate_limited).</response>
     [HttpDelete("account")]
-    [Limit(3)]
-    public async Task<IActionResult> DeleteAccount([FromBody] DeleteAccountDto dto)
+    [EnableRateLimiting(RateLimitPolicies.Sensitive)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    public async Task<IActionResult> DeleteAccount([FromBody] DeleteAccountDto dto, CancellationToken cancellationToken)
     {
-        var userId = int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
-
-        var (success, errorMessage) = await _userLogic.DeleteAccountAsync(userId, dto);
-
-        if (!success) return BadRequest(errorMessage);
-
-        return Ok("Cuenta eliminada correctamente.");
+        var error = await userLogic.DeleteAccountAsync(User.GetUserId(), dto, cancellationToken);
+        return error is null ? NoContent() : this.AuthProblem(error);
     }
 }

@@ -14,8 +14,6 @@ concurrency:
 # Build y auditoría corren en ubuntu-latest, como el servidor donde se despliega.
 # El formato corre en windows-latest porque el .editorconfig exige CRLF y el
 # checkout en Linux deja LF (fallaría `--verify-no-changes` en cada línea).
-#
-# No hay job de tests: el proyecto todavía no tiene proyecto de tests.
 jobs:
     format-check:
         runs-on: windows-latest
@@ -52,6 +50,39 @@ jobs:
 
             - name: Build
               run: dotnet build SkinHolderAPI.sln --no-restore --configuration Release
+
+    test:
+        runs-on: ubuntu-latest
+        env:
+            SKINHOLDER_TEST_MYSQL: "Server=127.0.0.1;Port=3307;User ID=root;Password=;"
+        services:
+            mysql:
+                image: mysql:8.0
+                env:
+                    MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+                    MYSQL_ROOT_HOST: "%"
+                ports:
+                    - 127.0.0.1:3307:3306
+                options: >-
+                    --health-cmd="mysqladmin ping --host=127.0.0.1 --user=root --silent"
+                    --health-interval=5s
+                    --health-timeout=5s
+                    --health-retries=20
+
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v7
+
+            - name: Setup .NET
+              uses: actions/setup-dotnet@v6
+              with:
+                  dotnet-version: "11.0.x"
+
+            - name: Restore dependencies
+              run: dotnet restore SkinHolderAPI.sln
+
+            - name: Test
+              run: dotnet test --solution SkinHolderAPI.sln --no-restore --configuration Release
 
     vulnerable-dependencies:
         runs-on: ubuntu-latest

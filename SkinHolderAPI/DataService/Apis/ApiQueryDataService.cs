@@ -7,7 +7,6 @@ namespace SkinHolderAPI.DataService.Apis;
 
 public interface IApiQueryDataService
 {
-    public Task<List<GamerPayItemDto>> GetGamerPayItemPricesAsync(List<string> itemNames);
     public Task<List<CSFloatItemDto>> GetCSFloatItemPricesAsync(List<string> marketHashNames, string[] apiKeys);
 }
 
@@ -15,55 +14,6 @@ public class ApiQueryDataService(ILogLogic logLogic, ILogger<ApiQueryDataService
 {
     private readonly ILogLogic _logLogic = logLogic;
     private readonly ILogger<ApiQueryDataService> _logger = logger;
-
-    public async Task<List<GamerPayItemDto>> GetGamerPayItemPricesAsync(List<string> itemNames)
-    {
-        var items = await FetchGamerPayDataAsync();
-        return [.. items.Where(i => itemNames.Contains(i.Name))];
-    }
-
-    private async Task<GamerPayItemDto[]> FetchGamerPayDataAsync()
-    {
-        try
-        {
-            using var client = new HttpClient();
-
-            var response = await client.GetAsync("https://api.gamerpay.gg/prices");
-            response.EnsureSuccessStatusCode();
-            var jsonContent = await response.Content.ReadAsStringAsync();
-
-            using var doc = JsonDocument.Parse(jsonContent);
-
-            if (doc.RootElement.ValueKind == JsonValueKind.Array)
-            {
-                List<GamerPayItemDto> items = [];
-
-                items.AddRange(from element in doc.RootElement.EnumerateArray()
-                               let name = element.GetProperty("item").GetString()
-                               let price = element.GetProperty("price").GetDouble()
-                               select new GamerPayItemDto { Name = name, Price = price });
-
-                return [.. items];
-            }
-        }
-        catch (HttpRequestException ex)
-        {
-            _logger.LogError(ex, "HttpRequestException en FetchGamerPayDataAsync");
-            await _logLogic.AddLogAsync(LogBuilder.BuildLoggerDto("HttpRequestException in method FetchGamerPayDataAsync(): " + ex.Message, LogType.Error, LogPlace.Api, 1));
-        }
-        catch (JsonException ex)
-        {
-            _logger.LogError(ex, "JsonException en FetchGamerPayDataAsync");
-            await _logLogic.AddLogAsync(LogBuilder.BuildLoggerDto("JsonException in method FetchGamerPayDataAsync(): " + ex.Message, LogType.Error, LogPlace.Api, 1));
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Exception en FetchGamerPayDataAsync");
-            await _logLogic.AddLogAsync(LogBuilder.BuildLoggerDto("Exception in method FetchGamerPayDataAsync(): " + ex.Message, LogType.Error, LogPlace.Api, 1));
-        }
-
-        return [];
-    }
 
     public async Task<List<CSFloatItemDto>> GetCSFloatItemPricesAsync(List<string> marketHashNames, string[] apiKeys)
     {

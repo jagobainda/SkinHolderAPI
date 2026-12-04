@@ -55,6 +55,35 @@ CREATE TABLE users (
     createdat DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
+CREATE UNIQUE INDEX ux_users_username ON users (username);
+
+CREATE TABLE sessions (
+    sessionid BIGINT PRIMARY KEY AUTO_INCREMENT,
+    publicid CHAR(36) NOT NULL UNIQUE,
+    userid INTEGER NOT NULL,
+    client VARCHAR(10) NOT NULL,
+    devicename VARCHAR(100) NULL,
+    ipaddress VARCHAR(45) NOT NULL,
+    useragent VARCHAR(512) NULL,
+    refreshtokenhash BINARY(32) NOT NULL,
+    createdat DATETIME NOT NULL,
+    lastusedat DATETIME NOT NULL,
+    expiresat DATETIME NOT NULL,
+    absoluteexpiresat DATETIME NOT NULL,
+    revokedat DATETIME NULL,
+    revokereason VARCHAR(20) NULL,
+    INDEX (userid, revokedat, expiresat),
+    CONSTRAINT fk_userid_sessions FOREIGN KEY (userid)
+        REFERENCES users (userid) ON DELETE CASCADE
+) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+CREATE TABLE loginlockouts (
+    username VARCHAR(30) PRIMARY KEY,
+    failedattempts INTEGER NOT NULL,
+    lockeduntil DATETIME NULL,
+    lastfailureat DATETIME NOT NULL
+) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
 CREATE TABLE items (
     itemid INTEGER PRIMARY KEY AUTO_INCREMENT,
     nombre VARCHAR(100) NOT NULL,
@@ -68,6 +97,7 @@ CREATE TABLE useritems (
     preciomediocompra DECIMAL(10, 2) NOT NULL,
     itemid INTEGER NOT NULL,
     userid INTEGER NOT NULL,
+    INDEX ix_useritems_userid_itemid (userid, itemid),
     CONSTRAINT fk_itemid_useritems FOREIGN KEY (itemid) REFERENCES items(itemid),
     CONSTRAINT fk_userid_useritems FOREIGN KEY (userid) REFERENCES users(userid)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
@@ -79,6 +109,7 @@ CREATE TABLE registros (
     totalgamerpay DECIMAL(10, 2) NOT NULL,
     totalcsfloat DECIMAL(10, 2) NOT NULL,
     userid INTEGER NOT NULL,
+    INDEX ix_registros_userid_fechahora_registroid (userid, fechahora, registroid),
     CONSTRAINT fk_userid_registros FOREIGN KEY (userid) REFERENCES users(userid)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
@@ -89,6 +120,8 @@ CREATE TABLE itemprecio (
     preciocsfloat DECIMAL(10, 2) NOT NULL,
     useritemid BIGINT NOT NULL,
     registroid BIGINT NOT NULL,
+    INDEX ix_itemprecio_registroid_useritemid (registroid, useritemid),
+    INDEX ix_itemprecio_useritemid_registroid (useritemid, registroid),
     CONSTRAINT fk_useritemid_itemprecio FOREIGN KEY (useritemid) REFERENCES useritems(useritemid),
     CONSTRAINT fk_registroid_itemprecio FOREIGN KEY (registroid) REFERENCES registros(registroid)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;

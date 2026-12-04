@@ -14,7 +14,11 @@ public partial class SkinHolderDbContext : DbContext
 
     public virtual DbSet<Itemprecio> Itemprecios { get; set; }
 
+    public virtual DbSet<Loginlockout> Loginlockouts { get; set; }
+
     public virtual DbSet<Registro> Registros { get; set; }
+
+    public virtual DbSet<Session> Sessions { get; set; }
 
     public virtual DbSet<User> Users { get; set; }
 
@@ -53,6 +57,10 @@ public partial class SkinHolderDbContext : DbContext
 
             entity.HasIndex(e => e.Useritemid, "fk_useritemid_itemprecio");
 
+            entity.HasIndex(e => new { e.Registroid, e.Useritemid }).HasDatabaseName("ix_itemprecio_registroid_useritemid");
+
+            entity.HasIndex(e => new { e.Useritemid, e.Registroid }).HasDatabaseName("ix_itemprecio_useritemid_registroid");
+
             entity.Property(e => e.Itemprecioid).HasColumnName("itemprecioid");
             entity.Property(e => e.Preciocsfloat)
                 .HasPrecision(10, 2)
@@ -77,6 +85,24 @@ public partial class SkinHolderDbContext : DbContext
                 .HasConstraintName("fk_useritemid_itemprecio");
         });
 
+        modelBuilder.Entity<Loginlockout>(entity =>
+        {
+            entity.HasKey(e => e.Username).HasName("PRIMARY");
+
+            entity.ToTable("loginlockouts");
+
+            entity.Property(e => e.Username)
+                .HasMaxLength(30)
+                .HasColumnName("username");
+            entity.Property(e => e.Failedattempts).HasColumnName("failedattempts");
+            entity.Property(e => e.Lockeduntil)
+                .HasColumnType("datetime")
+                .HasColumnName("lockeduntil");
+            entity.Property(e => e.Lastfailureat)
+                .HasColumnType("datetime")
+                .HasColumnName("lastfailureat");
+        });
+
         modelBuilder.Entity<Registro>(entity =>
         {
             entity.HasKey(e => e.Registroid).HasName("PRIMARY");
@@ -84,6 +110,8 @@ public partial class SkinHolderDbContext : DbContext
             entity.ToTable("registros");
 
             entity.HasIndex(e => e.Userid, "fk_userid_registros");
+
+            entity.HasIndex(e => new { e.Userid, e.Fechahora, e.Registroid }).HasDatabaseName("ix_registros_userid_fechahora_registroid");
 
             entity.Property(e => e.Registroid).HasColumnName("registroid");
             entity.Property(e => e.Fechahora)
@@ -106,11 +134,68 @@ public partial class SkinHolderDbContext : DbContext
                 .HasConstraintName("fk_userid_registros");
         });
 
+        modelBuilder.Entity<Session>(entity =>
+        {
+            entity.HasKey(e => e.Sessionid).HasName("PRIMARY");
+
+            entity.ToTable("sessions");
+
+            entity.HasIndex(e => e.Publicid, "publicid").IsUnique();
+
+            entity.HasIndex(e => new { e.Userid, e.Revokedat, e.Expiresat }, "userid");
+
+            entity.Property(e => e.Sessionid).HasColumnName("sessionid");
+            entity.Property(e => e.Publicid)
+                .HasColumnType("char(36)")
+                .HasColumnName("publicid");
+            entity.Property(e => e.Userid).HasColumnName("userid");
+            entity.Property(e => e.Client)
+                .HasMaxLength(10)
+                .HasColumnName("client");
+            entity.Property(e => e.Devicename)
+                .HasMaxLength(100)
+                .HasColumnName("devicename");
+            entity.Property(e => e.Ipaddress)
+                .HasMaxLength(45)
+                .HasColumnName("ipaddress");
+            entity.Property(e => e.Useragent)
+                .HasMaxLength(512)
+                .HasColumnName("useragent");
+            entity.Property(e => e.Refreshtokenhash)
+                .HasColumnType("binary(32)")
+                .HasColumnName("refreshtokenhash");
+            entity.Property(e => e.Createdat)
+                .HasColumnType("datetime")
+                .HasColumnName("createdat");
+            entity.Property(e => e.Lastusedat)
+                .HasColumnType("datetime")
+                .HasColumnName("lastusedat");
+            entity.Property(e => e.Expiresat)
+                .HasColumnType("datetime")
+                .HasColumnName("expiresat");
+            entity.Property(e => e.Absoluteexpiresat)
+                .HasColumnType("datetime")
+                .HasColumnName("absoluteexpiresat");
+            entity.Property(e => e.Revokedat)
+                .HasColumnType("datetime")
+                .HasColumnName("revokedat");
+            entity.Property(e => e.Revokereason)
+                .HasMaxLength(20)
+                .HasColumnName("revokereason");
+
+            entity.HasOne(d => d.User).WithMany(p => p.Sessions)
+                .HasForeignKey(d => d.Userid)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_userid_sessions");
+        });
+
         modelBuilder.Entity<User>(entity =>
         {
             entity.HasKey(e => e.Userid).HasName("PRIMARY");
 
             entity.ToTable("users");
+
+            entity.HasIndex(e => e.Username, "ux_users_username").IsUnique();
 
             entity.Property(e => e.Userid).HasColumnName("userid");
             entity.Property(e => e.Createdat)
@@ -139,6 +224,8 @@ public partial class SkinHolderDbContext : DbContext
             entity.HasIndex(e => e.Itemid, "fk_itemid_useritems");
 
             entity.HasIndex(e => e.Userid, "fk_userid_useritems");
+
+            entity.HasIndex(e => new { e.Userid, e.Itemid }).HasDatabaseName("ix_useritems_userid_itemid");
 
             entity.Property(e => e.Useritemid)
                 .ValueGeneratedOnAdd()

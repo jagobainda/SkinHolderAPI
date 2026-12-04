@@ -1,9 +1,8 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SkinHolderAPI.Application.Registros;
-using SkinHolderAPI.Attributes;
 using SkinHolderAPI.DTOs.Registros;
-using System.Security.Claims;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Controllers;
 
@@ -14,8 +13,10 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
 {
     private readonly IRegistrosLogic _registrosLogic = registrosLogic;
 
+    /// <summary>Consulta el último registro de cartera del usuario.</summary>
     [HttpGet("GetLastRegistro")]
-    [Limit(10)]
+    [ProducesResponseType<RegistroDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> GetLastRegistro()
     {
         var userId = GetUserId();
@@ -27,8 +28,10 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
         return Ok(registro);
     }
 
+    /// <summary>Consulta los registros de cartera del usuario.</summary>
     [HttpGet]
-    [Limit(15)]
+    [ProducesResponseType<List<RegistroDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> Get()
     {
         var userId = GetUserId();
@@ -40,8 +43,10 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
         return Ok(registros);
     }
 
+    /// <summary>Crea un registro de cartera y devuelve su identificador.</summary>
     [HttpPost]
-    [Limit(5)]
+    [ProducesResponseType<long>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> Create([FromBody] RegistroDto registroDto)
     {
         if (registroDto == null) return BadRequest("Registro cannot be null");
@@ -57,8 +62,12 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
         return registroId != 0 ? Ok(registroId) : BadRequest("Failed to create registro.");
     }
 
+    /// <summary>Elimina un registro de cartera propio.</summary>
     [HttpDelete]
-    [Limit(5)]
+    [ProducesResponseType<string>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<string>(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(long registroId)
     {
         if (registroId < 1) return BadRequest("Invalid registroId.");
@@ -69,25 +78,12 @@ public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBas
 
         if (registro == null) return NotFound("Registro not found.");
 
-        if (registro.Userid != userId) return Forbid("You do not have permission to delete this registro.");
+        if (registro.Userid != userId) return Forbid();
 
         var success = await _registrosLogic.DeleteRegistroAsync(registroId);
 
         return success ? Ok("Registro deleted successfully.") : BadRequest("Failed to delete registro.");
     }
 
-    [HttpGet("GetVarianceStats")]
-    [Limit(10)]
-    public async Task<IActionResult> GetVarianceStats()
-    {
-        var userId = GetUserId();
-
-        var stats = await _registrosLogic.GetVarianceStatsAsync(userId);
-
-        if (stats == null) return BadRequest();
-
-        return Ok(stats);
-    }
-
-    private int GetUserId() => int.Parse(User.FindFirst(ClaimTypes.NameIdentifier)!.Value);
+    private int GetUserId() => User.GetUserId();
 }

@@ -1,7 +1,6 @@
 using Mapster;
 using SkinHolderAPI.DTOs.ItemPrecio;
 using SkinHolderAPI.DTOs.Items;
-using SkinHolderAPI.DTOs.Login;
 using SkinHolderAPI.DTOs.Registros;
 using SkinHolderAPI.DTOs.UserItemsDto;
 using SkinHolderAPI.Models;
@@ -12,9 +11,6 @@ public class MappingProfile : IRegister
 {
     public void Register(TypeAdapterConfig config)
     {
-        // Login
-        config.NewConfig<User, LoginResultDto>();
-
         // Items
         config.NewConfig<Item, ItemDto>()
             .Map(dest => dest.ItemId, src => src.Itemid)

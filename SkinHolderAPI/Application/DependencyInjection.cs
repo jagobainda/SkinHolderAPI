@@ -1,22 +1,22 @@
 using Mapster;
 using MapsterMapper;
 using SkinHolderAPI.Application.Apis;
+using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.Application.Background;
-using SkinHolderAPI.Application.External;
 using SkinHolderAPI.Application.ItemPrecio;
 using SkinHolderAPI.Application.Items;
 using SkinHolderAPI.Application.Loggers;
-using SkinHolderAPI.Application.Login;
 using SkinHolderAPI.Application.Registros;
-using SkinHolderAPI.Application.Security;
+using SkinHolderAPI.Application.Stats;
 using SkinHolderAPI.Application.UserItems;
 using SkinHolderAPI.Application.Users;
 using SkinHolderAPI.DataService.Apis;
-using SkinHolderAPI.DataService.External;
+using SkinHolderAPI.DataService.Auth;
 using SkinHolderAPI.DataService.ItemPrecio;
 using SkinHolderAPI.DataService.Items;
 using SkinHolderAPI.DataService.Log;
 using SkinHolderAPI.DataService.Registros;
+using SkinHolderAPI.DataService.Stats;
 using SkinHolderAPI.DataService.UserItems;
 using SkinHolderAPI.DataService.Users;
 
@@ -29,43 +29,52 @@ public static class DependencyInjection
         // DataServives
         services.AddScoped<ILogDataService, LogDataService>();
         services.AddScoped<IUserDataService, UserDataService>();
+        services.AddScoped<ISessionDataService, SessionDataService>();
+        services.AddScoped<ILoginLockoutDataService, LoginLockoutDataService>();
         services.AddScoped<IApiQueryDataService, ApiQueryDataService>();
         services.AddScoped<IItemsDataService, ItemsDataService>();
         services.AddScoped<IUserItemsDataService, UserItemsDataService>();
         services.AddScoped<IRegistrosDataService, RegistrosDataService>();
         services.AddScoped<IItemPrecioDataService, ItemPrecioDataService>();
-
-        services.AddScoped<IExternalDataService, ExternalDataService>();
+        services.AddScoped<IStatsDataService, StatsDataService>();
 
         // BusinessLogics
         services.AddScoped<ILogLogic, LogLogic>();
-        services.AddScoped<ITokenLogic, TokenLogic>();
-        services.AddSingleton<IRateLimitLogic, RateLimitLogic>();
+        services.AddScoped<IAuthLogic, AuthLogic>();
+        services.AddScoped<LoginLockoutLogic>();
+        services.AddScoped<ISessionLogic, SessionLogic>();
         services.AddScoped<IUserLogic, UserLogic>();
         services.AddScoped<IApiQueryLogic, ApiQueryLogic>();
         services.AddScoped<IItemsLogic, ItemsLogic>();
         services.AddScoped<IUserItemsLogic, UserItemsLogic>();
         services.AddScoped<IRegistrosLogic, RegistrosLogic>();
         services.AddScoped<IItemPrecioLogic, ItemPrecioLogic>();
-
-        services.AddScoped<IExternalLogic, ExternalLogic>();
-
-        // Steam Queue Service
-        services.AddSingleton<SteamPriceQueueService>();
-        services.AddSingleton<ISteamPriceQueueService>(sp => sp.GetRequiredService<SteamPriceQueueService>());
-
-        // HttpClient para Steam API
-        services.AddHttpClient("SteamAPI", client =>
-        {
-            client.Timeout = TimeSpan.FromSeconds(10);
-            client.DefaultRequestHeaders.Add("User-Agent", "SkinHolderAPI/1.0");
-        });
+        services.AddScoped<IStatsLogic, StatsLogic>();
 
         // Singletons
+        services.AddMemoryCache();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<PasswordLogic>();
+        services.AddSingleton<JwtTokenLogic>();
+        services.AddSingleton<SessionCache>();
+
+        services.AddOptions<AuthOptions>()
+            .Bind(configuration.GetSection("Auth"))
+            .Validate(auth => auth.IsValid())
+            .ValidateOnStart();
+        services.Configure<TurnstileOptions>(configuration.GetSection("Turnstile"));
+        services.AddOptions<MarketFees>()
+            .BindConfiguration(nameof(MarketFees))
+            .Validate(fees => fees.IsValid())
+            .ValidateOnStart();
+        services.AddHttpClient<TurnstileLogic>(client => client.Timeout = TimeSpan.FromSeconds(10))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+            .RemoveAllLoggers();
 
         // Background Services
+        services.AddHostedService<LegacyPasswordMigrationService>();
+        services.AddHostedService<AuthCleanupService>();
         services.AddHostedService<LogCleanupService>();
-        services.AddHostedService<SteamPriceWorker>();
 
         // Mapper
         var mapsterConfig = TypeAdapterConfig.GlobalSettings;
