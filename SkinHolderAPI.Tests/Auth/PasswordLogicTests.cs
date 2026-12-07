@@ -2,8 +2,6 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.Models;
-using System.Security.Cryptography;
-using System.Text;
 
 namespace SkinHolderAPI.Tests.Auth;
 
@@ -24,31 +22,11 @@ public class PasswordLogicTests
     }
 
     [Fact]
-    public void Verify_WrappedLegacyHashNeedsDirectReplacement()
+    public void Verify_InvalidBase64Fails()
     {
-        var user = new User { Passwordhash = LegacyHash(Password) };
+        var user = new User { Passwordhash = "invalid!" };
 
-        var wrapped = Passwords.WrapLegacy(user);
-        Assert.NotNull(wrapped);
-        user.Passwordhash = wrapped;
-
-        Assert.Equal("w1$", wrapped[..3]);
-        Assert.Equal(87, wrapped.Length);
-        Assert.Null(Passwords.WrapLegacy(user));
-        Assert.Equal(PasswordVerificationResult.Failed, Passwords.Verify(user, "incorrecta"));
-        Assert.Equal(PasswordVerificationResult.SuccessRehashNeeded, Passwords.Verify(user, Password));
-    }
-
-    [Fact]
-    public void Verify_UnwrappedLegacyHashNeedsReplacement()
-    {
-        var user = new User { Passwordhash = LegacyHash(Password) };
-
-        Assert.Equal(PasswordVerificationResult.Failed, Passwords.Verify(user, "incorrecta"));
-        Assert.Equal(PasswordVerificationResult.SuccessRehashNeeded, Passwords.Verify(user, Password));
-
-        user.Passwordhash = Passwords.Hash(user, Password);
-        Assert.Equal(PasswordVerificationResult.Success, Passwords.Verify(user, Password));
+        Assert.Equal(PasswordVerificationResult.Failed, Passwords.Verify(user, Password));
     }
 
     [Fact]
@@ -63,6 +41,4 @@ public class PasswordLogicTests
 
     [Fact]
     public void Verify_UnknownUserFails() => Assert.Equal(PasswordVerificationResult.Failed, Passwords.Verify(null, Password));
-
-    private static string LegacyHash(string password) => Convert.ToHexString(SHA512.HashData(Encoding.UTF8.GetBytes(password)));
 }

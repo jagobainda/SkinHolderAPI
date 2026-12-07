@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using SkinHolderAPI.Application.Loggers;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
 using SkinHolderAPI.Utils;
@@ -8,82 +7,70 @@ namespace SkinHolderAPI.DataService.Registros;
 
 public interface IRegistrosDataService
 {
-    public Task<List<Registro>?> GetRegistrosAsync(int userId);
-    public Task<Registro?> GetRegistroAsync(long registroId);
-    public Task<Registro?> GetLastRegistroAsync(int userId);
-    public Task<long> CreateRegistroAsync(Registro registro);
-    public Task<bool> DeleteRegistroAsync(Registro registro);
+    public Task<List<Registro>> GetRegistrosAsync(int userId, CancellationToken cancellationToken);
+    public Task<Registro?> GetLastRegistroAsync(int userId, CancellationToken cancellationToken);
+    public Task<List<Itemprecio>?> GetPreciosAsync(int userId, long registroId, CancellationToken cancellationToken);
+    public Task<bool> CreateRegistroAsync(Registro registro, CancellationToken cancellationToken);
+    public Task<bool> DeleteRegistroAsync(int userId, long registroId, CancellationToken cancellationToken);
 }
 
-public class RegistrosDataService(SkinHolderDbContext context, ILogLogic logLogic, ILogger<RegistrosDataService> logger) : IRegistrosDataService
+public class RegistrosDataService(SkinHolderDbContext context) : IRegistrosDataService
 {
-    private readonly SkinHolderDbContext _context = context;
-    private readonly ILogLogic _logLogic = logLogic;
-    private readonly ILogger<RegistrosDataService> _logger = logger;
+    private const decimal MaxTotal = 999_999_999_999.99m;
 
-    private async Task<T?> SafeExecuteAsync<T>(Func<Task<T>> action, string methodName, int userId = 0)
+    public Task<List<Registro>> GetRegistrosAsync(int userId, CancellationToken cancellationToken) =>
+        NewestFirst(userId).ToListAsync(cancellationToken);
+
+    public Task<Registro?> GetLastRegistroAsync(int userId, CancellationToken cancellationToken) =>
+        NewestFirst(userId).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<List<Itemprecio>?> GetPreciosAsync(int userId, long registroId, CancellationToken cancellationToken) =>
+        await Owned(userId, registroId).AnyAsync(cancellationToken)
+            ? await context.Itemprecios.AsNoTracking()
+                .Include(precio => precio.Item)
+                .Where(precio => precio.Registroid == registroId && precio.Registro.Userid == userId)
+                .OrderBy(precio => precio.Item.Markethashname)
+                .ToListAsync(cancellationToken)
+            : null;
+
+    public async Task<bool> CreateRegistroAsync(Registro registro, CancellationToken cancellationToken)
     {
-        try
+        var itemIds = registro.Itemprecios.Select(precio => precio.Itemid).ToList();
+        await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
+        var positions = await context.Useritems.AsNoTracking()
+            .Where(userItem => userItem.Userid == registro.Userid && itemIds.Contains(userItem.Itemid))
+            .ToDictionaryAsync(userItem => userItem.Itemid, cancellationToken);
+
+        if (positions.Count != itemIds.Count) return false;
+
+        foreach (var precio in registro.Itemprecios)
         {
-            return await action();
+            precio.Cantidad = positions[precio.Itemid].Cantidad;
+            precio.Preciomediocompra = positions[precio.Itemid].Preciomediocompra;
         }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en {MethodName} para userId={UserId}", methodName, userId);
-            await _logLogic.AddLogAsync(
-                LogBuilder.BuildLoggerDto(
-                    $"Exception in {methodName}: {ex.Message}",
-                    LogType.Error,
-                    LogPlace.Api,
-                    userId
-                )
-            );
-            return default;
-        }
+
+        registro.Totalsteam = Total(registro.Itemprecios, precio => precio.Preciosteam);
+        registro.Totalcsfloat = Total(registro.Itemprecios, precio => precio.Preciocsfloat);
+        registro.Totalbuff = Total(registro.Itemprecios, precio => precio.Preciobuff);
+
+        if (registro.Totalsteam > MaxTotal || registro.Totalcsfloat > MaxTotal || registro.Totalbuff > MaxTotal) return false;
+
+        context.Registros.Add(registro);
+        await context.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return true;
     }
 
-    public async Task<List<Registro>?> GetRegistrosAsync(int userId) => await SafeExecuteAsync(
-            async () => await _context.Registros.Where(r => r.Userid == userId).ToListAsync(),
-            nameof(GetRegistrosAsync),
-            userId
-        );
+    public async Task<bool> DeleteRegistroAsync(int userId, long registroId, CancellationToken cancellationToken) =>
+        await Owned(userId, registroId).ExecuteDeleteAsync(cancellationToken) > 0;
 
-    public async Task<Registro?> GetRegistroAsync(long registroId) => await SafeExecuteAsync(
-            async () => await _context.Registros.Include(r => r.Itemprecios)
-                                    .FirstOrDefaultAsync(r => r.Registroid == registroId),
-            nameof(GetRegistroAsync)
-        );
+    private IQueryable<Registro> Owned(int userId) => context.Registros.Where(registro => registro.Userid == userId);
 
-    public async Task<Registro?> GetLastRegistroAsync(int userId) => await SafeExecuteAsync(
-            async () => await _context.Registros
-                          .Where(r => r.Userid == userId)
-                          .OrderByDescending(r => r.Fechahora)
-                          .FirstOrDefaultAsync(),
-            nameof(GetLastRegistroAsync),
-            userId
-        );
+    private IQueryable<Registro> Owned(int userId, long registroId) => Owned(userId).Where(registro => registro.Registroid == registroId);
 
-    public async Task<long> CreateRegistroAsync(Registro registro)
-    {
-        if (registro == null) return 0;
+    private IQueryable<Registro> NewestFirst(int userId) =>
+        Owned(userId).AsNoTracking().OrderByDescending(registro => registro.Fechahora).ThenByDescending(registro => registro.Registroid);
 
-        return await SafeExecuteAsync(async () =>
-        {
-            await _context.Registros.AddAsync(registro);
-            await _context.SaveChangesAsync();
-            return registro.Registroid;
-        }, nameof(CreateRegistroAsync), registro.Userid);
-    }
-
-    public async Task<bool> DeleteRegistroAsync(Registro registro)
-    {
-        if (registro == null) return false;
-
-        return await SafeExecuteAsync(async () =>
-        {
-            _context.Registros.Remove(registro);
-            await _context.SaveChangesAsync();
-            return true;
-        }, nameof(DeleteRegistroAsync), registro.Userid);
-    }
+    private static decimal? Total(ICollection<Itemprecio> precios, Func<Itemprecio, decimal?> price) =>
+        precios.Any(precio => price(precio) is not null) ? precios.Sum(precio => Amount.Round(price(precio) * precio.Cantidad)) : null;
 }

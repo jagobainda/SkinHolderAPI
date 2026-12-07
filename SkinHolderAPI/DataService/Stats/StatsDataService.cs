@@ -8,6 +8,7 @@ namespace SkinHolderAPI.DataService.Stats;
 public interface IStatsDataService
 {
     public Task<List<RegistroRow>> GetRegistrosAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken);
+    public Task<List<RegistroRow>> GetEvolutionRowsAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken);
     public Task<List<SessionActivityRow>> GetSessionActivityAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken);
     public Task<RegistroRow?> GetLatestRegistroAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken);
     public Task<RegistroRow?> GetLatestAtOrBeforeAsync(int userId, (DateOnly? From, DateOnly? To) bounds, DateTime cutoff, CancellationToken cancellationToken);
@@ -16,7 +17,7 @@ public interface IStatsDataService
     public Task<RegistroRow?> GetPreviousRegistroAsync(int userId, RegistroRow registro, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken);
     public Task<RegistroPage> GetRegistrosPageAsync(int userId, (DateOnly? From, DateOnly? To) bounds, int page, int pageSize, CancellationToken cancellationToken);
     public Task<List<HoldingRow>> GetHoldingsAsync(int userId, int? itemId, CancellationToken cancellationToken);
-    public Task<HoldingsTotals> GetHoldingsTotalsAsync(int userId, CancellationToken cancellationToken);
+    public Task<decimal?> GetCurrentInvestedAsync(int userId, CancellationToken cancellationToken);
     public Task<List<PriceRow>> GetPricesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, long[]? registroIds, int[]? itemIds, CancellationToken cancellationToken);
 }
 
@@ -24,6 +25,10 @@ public class StatsDataService(SkinHolderDbContext context) : IStatsDataService
 {
     public Task<List<RegistroRow>> GetRegistrosAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
         Project(Registros(userId, bounds).OrderBy(row => row.Fechahora).ThenBy(row => row.Registroid)).ToListAsync(cancellationToken);
+
+    public Task<List<RegistroRow>> GetEvolutionRowsAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
+        Project(Registros(userId, bounds).OrderBy(row => row.Fechahora).ThenBy(row => row.Registroid), includeInvested: true)
+            .ToListAsync(cancellationToken);
 
     public Task<List<SessionActivityRow>> GetSessionActivityAsync(int userId, (DateOnly? From, DateOnly? To) bounds,
         CancellationToken cancellationToken)
@@ -86,23 +91,18 @@ public class StatsDataService(SkinHolderDbContext context) : IStatsDataService
         if (itemId.HasValue)
             holdings = holdings.Where(row => row.Itemid == itemId.Value);
 
-        return holdings.Select(row => new HoldingRow(row.Itemid, row.Item.Nombre, row.Cantidad, row.Preciomediocompra)).ToListAsync(cancellationToken);
+        return holdings.Select(row => new HoldingRow(row.Itemid, row.Item.Markethashname, row.Cantidad, row.Preciomediocompra)).ToListAsync(cancellationToken);
     }
 
-    public async Task<HoldingsTotals> GetHoldingsTotalsAsync(int userId, CancellationToken cancellationToken)
-    {
-        var holdings = Holdings(userId);
-        return await holdings.GroupBy(row => row.Userid)
-            .Select(group => new HoldingsTotals(group.Select(row => row.Itemid).Distinct().Count(),
-                group.Sum(row => (long)row.Cantidad), group.Sum(row => row.Cantidad * row.Preciomediocompra)))
-            .FirstOrDefaultAsync(cancellationToken) ?? new HoldingsTotals(0, 0, 0);
-    }
+    public Task<decimal?> GetCurrentInvestedAsync(int userId, CancellationToken cancellationToken) =>
+        Holdings(userId).Where(row => row.Preciomediocompra != null).GroupBy(row => row.Userid)
+            .Select(group => group.Sum(row => row.Cantidad * row.Preciomediocompra)).FirstOrDefaultAsync(cancellationToken);
 
     public Task<List<PriceRow>> GetPricesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, long[]? registroIds, int[]? itemIds, CancellationToken cancellationToken)
     {
         if (registroIds is { Length: 0 } || itemIds is { Length: 0 }) return Task.FromResult<List<PriceRow>>([]);
 
-        var query = context.Itemprecios.AsNoTracking().Where(row => row.Registro.Userid == userId && row.Useritem.Userid == userId);
+        var query = context.Itemprecios.AsNoTracking().Where(row => row.Registro.Userid == userId);
         if (bounds.From is { } from)
         {
             var start = from.ToDateTime(TimeOnly.MinValue);
@@ -117,13 +117,13 @@ public class StatsDataService(SkinHolderDbContext context) : IStatsDataService
         if (registroIds != null)
             query = query.Where(row => registroIds.Contains(row.Registroid));
         if (itemIds != null)
-            query = query.Where(row => itemIds.Contains(row.Useritem.Itemid));
+            query = query.Where(row => itemIds.Contains(row.Itemid));
 
-        return query.Select(row => new PriceRow(row.Itemprecioid, row.Useritem.Itemid, row.Useritem.Item.Nombre, row.Registroid, row.Registro.Fechahora,
-            new MarketAmounts(row.Preciosteam, row.Preciogamerpay, row.Preciocsfloat))).ToListAsync(cancellationToken);
+        return query.Select(row => new PriceRow(row.Itemprecioid, row.Itemid, row.Item.Markethashname, row.Registroid, row.Registro.Fechahora,
+            row.Cantidad, new MarketAmounts(row.Preciosteam, row.Preciocsfloat, row.Preciobuff))).ToListAsync(cancellationToken);
     }
 
-    private IQueryable<Useritem> Holdings(int userId) => context.Useritems.AsNoTracking().Where(row => row.Userid == userId && row.Cantidad > 0);
+    private IQueryable<Useritem> Holdings(int userId) => context.Useritems.AsNoTracking().Where(row => row.Userid == userId);
 
     private IQueryable<Registro> Registros(int userId, (DateOnly? From, DateOnly? To) bounds)
     {
@@ -148,6 +148,9 @@ public class StatsDataService(SkinHolderDbContext context) : IStatsDataService
     private static IOrderedQueryable<Registro> NewestFirst(IQueryable<Registro> query) =>
         query.OrderByDescending(row => row.Fechahora).ThenByDescending(row => row.Registroid);
 
-    private static IQueryable<RegistroRow> Project(IQueryable<Registro> query) =>
-        query.Select(row => new RegistroRow(row.Registroid, row.Fechahora, new MarketAmounts(row.Totalsteam, row.Totalgamerpay, row.Totalcsfloat)));
+    private static IQueryable<RegistroRow> Project(IQueryable<Registro> query, bool includeInvested = false) =>
+        query.Select(row => new RegistroRow(row.Registroid, row.Fechahora, new MarketAmounts(row.Totalsteam, row.Totalcsfloat, row.Totalbuff),
+            includeInvested && row.Itemprecios.Any(price => price.Preciomediocompra != null)
+                ? row.Itemprecios.Sum(price => price.Cantidad * price.Preciomediocompra)
+                : null));
 }

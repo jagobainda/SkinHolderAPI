@@ -8,17 +8,11 @@ namespace SkinHolderAPI.Controllers;
 [ApiController]
 [Route("[controller]")]
 [Authorize]
+[ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
 public class ItemsController(IItemsLogic itemsLogic) : ControllerBase
 {
-    public readonly IItemsLogic _itemsLogic = itemsLogic;
-
-    /// <summary>Consulta el catálogo de ítems.</summary>
     [HttpGet]
     [ProducesResponseType<List<ItemDto>>(StatusCodes.Status200OK)]
-    public async Task<IActionResult> Get()
-    {
-        var items = await _itemsLogic.GetItemsAsync();
-
-        return Ok(items);
-    }
+    public async Task<ActionResult<List<ItemDto>>> Get(CancellationToken cancellationToken) =>
+        Ok(await itemsLogic.GetItemsAsync(cancellationToken));
 }

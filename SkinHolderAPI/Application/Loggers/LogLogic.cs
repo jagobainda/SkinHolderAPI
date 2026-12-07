@@ -6,7 +6,7 @@ namespace SkinHolderAPI.Application.Loggers;
 
 public interface ILogLogic
 {
-    public Task<bool> AddLogAsync(LoggerDto logger);
+    public Task<bool> AddLogAsync(LoggerDto logger, int? userId);
     public Task<bool> DeleteOldLogsAsync(DateTime cutoffDate);
 }
 
@@ -15,34 +15,14 @@ public class LogLogic(ILogDataService logDataService, ILogger<LogLogic> logger) 
     private readonly ILogDataService _logDataService = logDataService;
     private readonly ILogger<LogLogic> _logger = logger;
 
-    public async Task<bool> AddLogAsync(LoggerDto loggerDto)
+    public Task<bool> AddLogAsync(LoggerDto logger, int? userId) => _logDataService.AddLogAsync(new Logger
     {
-        if (loggerDto == null)
-        {
-            _logger.LogWarning("AddLogAsync: loggerDto es null, ignorando");
-            return false;
-        }
-
-        try
-        {
-            var logEntity = new Logger
-            {
-                LoggerId = 0,
-                LogDescription = loggerDto.LogDescription,
-                LogDateTime = DateTime.Now,
-                LogTypeId = loggerDto.LogTypeId.GetHashCode(),
-                LogPlaceId = loggerDto.LogPlaceId.GetHashCode(),
-                UserId = loggerDto.UserId
-            };
-
-            return await _logDataService.AddLogAsync(logEntity);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en AddLogAsync al persistir log: {Description}", loggerDto.LogDescription);
-            return false;
-        }
-    }
+        LogDescription = logger.LogDescription,
+        LogDateTime = DateTime.Now,
+        LogTypeId = (int)logger.LogTypeId,
+        LogPlaceId = (int)logger.LogPlaceId,
+        UserId = userId
+    });
 
     public async Task<bool> DeleteOldLogsAsync(DateTime cutoffDate)
     {

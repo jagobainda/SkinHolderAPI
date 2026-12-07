@@ -1,20 +1,26 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi;
 using SkinHolderAPI.Application;
 using SkinHolderAPI.Application.Auth;
+using SkinHolderAPI.Application.Catalog;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Utils;
+using System.IO.Compression;
 using System.Net;
 
 namespace SkinHolderAPI;
 
 public class Program
 {
-    public static void Main(string[] args)
+    public static async Task<int> Main(string[] args)
     {
+        if (args.Length > 0 && string.Equals(args[0], "import-catalog", StringComparison.OrdinalIgnoreCase))
+            return await RunImportCatalogAsync(args[1..]);
+
         var builder = WebApplication.CreateBuilder(args);
 
         builder.Services.AddControllersWithViews().ConfigureApiBehaviorOptions(options =>
@@ -26,6 +32,15 @@ public class Program
                 : defaultFactory(context);
         });
         builder.Services.AddProblemDetails();
+        builder.Services.AddResponseCompression(options =>
+        {
+            options.EnableForHttps = true;
+            options.Providers.Add<GzipCompressionProvider>();
+            options.Providers.Add<BrotliCompressionProvider>();
+            options.MimeTypes = ResponseCompressionDefaults.MimeTypes;
+        });
+        builder.Services.Configure<BrotliCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
+        builder.Services.Configure<GzipCompressionProviderOptions>(options => options.Level = CompressionLevel.Optimal);
         builder.Services.AddEndpointsApiExplorer();
         builder.Services.AddSwaggerGen(options =>
         {
@@ -98,6 +113,10 @@ public class Program
         app.UseAuthentication();
         app.UseRateLimiter();
         app.UseAuthorization();
+        app.UseWhen(
+            context => HttpMethods.IsGet(context.Request.Method) &&
+                       string.Equals(context.Request.Path.Value?.TrimEnd('/'), "/items", StringComparison.OrdinalIgnoreCase),
+            branch => branch.UseResponseCompression());
 
         if (app.Environment.IsDevelopment())
         {
@@ -107,6 +126,47 @@ public class Program
 
         app.MapControllers();
 
-        app.Run();
+        await app.RunAsync();
+        return 0;
+    }
+
+    private static async Task<int> RunImportCatalogAsync(string[] commandArgs)
+    {
+        if (commandArgs.Length > 1)
+        {
+            await Console.Error.WriteLineAsync("Uso: dotnet SkinHolderAPI.dll import-catalog [<ruta-o-url>]");
+            return 1;
+        }
+
+        var primarySource = commandArgs.Length == 1 ? commandArgs[0] : null;
+        var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
+            ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
+        var currentDirectory = Directory.GetCurrentDirectory();
+        var contentRoot = File.Exists(Path.Combine(currentDirectory, "appsettings.json"))
+            ? currentDirectory
+            : AppContext.BaseDirectory;
+
+        var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
+        {
+            Args = [],
+            EnvironmentName = environmentName,
+            ContentRootPath = contentRoot
+        });
+        builder.Logging.ClearProviders();
+
+        var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            await Console.Error.WriteLineAsync("Error: ConnectionStrings:DefaultConnection no está configurada.");
+            return 1;
+        }
+
+        builder.Services.AddDbContext<SkinHolderDbContext>(options => options.UseMySQL(connectionString));
+        builder.Services.AddCatalogImportServices();
+
+        using var host = builder.Build();
+        await using var scope = host.Services.CreateAsyncScope();
+        var logic = scope.ServiceProvider.GetRequiredService<ICatalogImportLogic>();
+        return await CatalogImportRunner.RunAsync(logic, primarySource, null, Console.Out, Console.Error);
     }
 }

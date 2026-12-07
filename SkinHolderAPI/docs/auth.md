@@ -10,7 +10,7 @@
 
 ## Objetivo y amenazas
 
-Cada login crea una sesión revocable. Los clientes usan un access token breve para llamar a la API y un refresh token rotatorio para renovar la sesión. La migración de contraseñas protege los hashes heredados desde el primer arranque.
+Cada login crea una sesión revocable. Los clientes usan un access token breve para llamar a la API y un refresh token rotatorio para renovar la sesión.
 
 | Amenaza | Control |
 |---|---|
@@ -212,15 +212,9 @@ Los errores con `code` usan ProblemDetails o `ValidationProblemDetails` para `va
 
 ## Contraseñas
 
-`PasswordHasher<User>` del shared framework ASP.NET Core usa Identity V3 y `PasswordHasherOptions.IterationCount = 220000`. El formato directo deriva con PBKDF2-HMAC-SHA512, con sal de 128 bits y subclave de 256 bits. `passwordhash VARCHAR(128)` admite los tres formatos. [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [Implementación de PasswordHasher](https://github.com/dotnet/aspnetcore/blob/main/src/Identity/Extensions.Core/src/PasswordHasher.cs).
+`PasswordHasher<User>` del shared framework ASP.NET Core usa Identity V3 y `PasswordHasherOptions.IterationCount = 220000`. El formato directo deriva con PBKDF2-HMAC-SHA512, con sal de 128 bits y subclave de 256 bits. `passwordhash VARCHAR(128)` almacena el hash de 84 caracteres en Base64. [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [Implementación de PasswordHasher](https://github.com/dotnet/aspnetcore/blob/main/src/Identity/Extensions.Core/src/PasswordHasher.cs).
 
-| Formato | Almacenamiento | Verificación |
-|---|---|---|
-| Directo | PBKDF2 Identity V3 en Base64, 84 caracteres. | `PasswordHasher` sobre la contraseña original. |
-| Envuelto | `w1$` seguido de PBKDF2 Identity V3 sobre el SHA-512 previo en hexadecimal mayúsculo, 87 caracteres en total. | SHA-512 sobre la contraseña en UTF-8, hexadecimal mayúsculo y `PasswordHasher`. |
-| Legado | SHA-512 sin sal, 128 caracteres hexadecimales `[0-9A-F]`. | `CryptographicOperations.FixedTimeEquals` sobre los bytes del hash. |
-
-Al arrancar, un hosted service realiza una pasada idempotente que envuelve los hashes legados y registra únicamente el número de filas migradas. En el siguiente login correcto, se sustituye el hash envuelto o legado por el directo. También se reemplaza por el directo tras un `SuccessRehashNeeded`.
+`PasswordHasher` verifica la contraseña original. El hash se reemplaza tras un `SuccessRehashNeeded`.
 
 Si el usuario no existe, la API verifica un hash ficticio precomputado con los mismos parámetros. El `401 invalid_credentials` es genérico también para contraseña errónea y cuentas inactivas o baneadas.
 
@@ -276,7 +270,6 @@ El middleware nativo aplica ventanas fijas a toda la API. `UseRateLimiter()` se 
 | `refresh` | IP resuelta por ForwardedHeaders. | 30/60 s | `POST /auth/refresh` y `POST /auth/logout`. |
 | `sensitive` | Usuario autenticado. | 5/60 s | `PUT /UserSettings/password` y `DELETE /UserSettings/account`. |
 | `sessions` | Usuario autenticado. | 10/60 s | `DELETE /auth/sessions/{id}` y `POST /auth/logout-all`. |
-| `external` | Usuario autenticado. | 2/60 s | Operaciones de `ApiQuery` que llaman a terceros. |
 
 Los contadores del limitador nativo son por instancia. El límite compartido de login acota las verificaciones simultáneas; los recuentos por ventana conservan su partición. Si la cola de concurrencia está llena, `Retry-After` usa la duración de la ventana global como estimación. [Microsoft Learn, rate limiting](https://learn.microsoft.com/en-us/aspnet/core/performance/rate-limit?view=aspnetcore-11.0).
 
@@ -288,12 +281,11 @@ Los contadores del limitador nativo son por instancia. El límite compartido de 
 
 [Microsoft Learn, ForwardedHeaders](https://learn.microsoft.com/en-us/aspnet/core/host-and-deploy/proxy-load-balancer?view=aspnetcore-11.0) · [KnownIPNetworks](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/10/ipnetwork-knownnetworks-obsolete).
 
-## Esquema y migración MySQL
+## Esquema MySQL
 
-Aplica `Utils/Migrations/001_auth.sql` sobre `SkinHolderDB` existente. Primero comprueba duplicados de `username` con la consulta comentada del script y resuélvelos antes del índice único. Aplica el índice y crea las dos tablas antes del primer arranque de la API con sesiones. Para instalaciones nuevas, `Utils/create_db_mysql.sql` incorpora el mismo esquema después de crear `users`. El modelo y el `DbContext` siguen el patrón DB-first. El servicio de arranque envuelve los hashes legados tras aplicar el esquema.
+Para instalaciones nuevas, `Utils/create_db_mysql.sql` crea el esquema completo. El modelo y el `DbContext` siguen el patrón DB-first.
 
 ```sql
--- SELECT username, COUNT(*) FROM users GROUP BY username HAVING COUNT(*) > 1;
 CREATE UNIQUE INDEX ux_users_username ON users (username);
 
 CREATE TABLE sessions (
@@ -344,7 +336,7 @@ CREATE TABLE loginlockouts (
 | `Turnstile:SecretKey` | Configuración por entorno. Development usa el secret público de prueba. | Sí en producción |
 | `Turnstile:AllowedHostnames` | Development `["example.com"]`. En producción, el despliegue fija el dominio de la web. | |
 | `Turnstile:VerifyAction` | `true`. Development `false`. | |
-| `RateLimiting:{Global,Login,Refresh,Sensitive,Sessions,External}:{PermitLimit,WindowSeconds}` | Ventana fija. Valores por defecto en [Rate limiting](#rate-limiting). | |
+| `RateLimiting:{Global,Login,Refresh,Sensitive,Sessions}:{PermitLimit,WindowSeconds}` | Ventana fija. Valores por defecto en [Rate limiting](#rate-limiting). | |
 | `RateLimiting:LoginConcurrency:{PermitLimit,QueueLimit}` | 4 / 20 por defecto. | |
 | `ReverseProxy:KnownProxies` | IPs adicionales de confianza. Loopback por defecto. | |
 | `ReverseProxy:KnownIPNetworks` | CIDR adicionales de confianza. Loopback por defecto. | |
@@ -433,11 +425,9 @@ API → Cliente legítimo                401 en la siguiente validación de esa 
 | Una tabla de sesiones y el ID público de sesión en el refresh. | Permite localizar la familia y revocarla al detectar una discrepancia usando solo el hash vigente. [RFC 9700 §4.14](https://www.rfc-editor.org/rfc/rfc9700#section-4.14). |
 | PBKDF2-HMAC-SHA512 con 220 000 iteraciones. | Eleva las 100 000 iteraciones predeterminadas de `PasswordHasher` a la cifra de OWASP para ese PRF. [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html) · [Opciones de PasswordHasher](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.identity.passwordhasheroptions). |
 | Mínimo de 15 caracteres para la contraseña nueva. | Referencia NIST para contraseña como único factor. [NIST SP 800-63B-4 §3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b/authenticators/). |
-| Envoltura `w1$` desde el arranque y rehash directo al hacer login. | Protege de inmediato los hashes legados existentes y permite migrar a directo cuando vuelve a estar disponible la contraseña original. [OWASP Password Storage](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). |
 | Astro 7 y control CSRF del BFF para métodos distintos de `GET`, `HEAD` y `OPTIONS`. | El middleware aplica el mismo criterio a formularios y JSON en login, logout y recursos. [Middleware de Astro](https://docs.astro.build/en/guides/middleware/). |
 | Tokens en la sesión de servidor de Astro y cookie con el ID de sesión. | Mantiene ambos tokens fuera del navegador. La cookie sigue siendo una credencial del BFF. [Astro Sessions](https://docs.astro.build/en/guides/sessions/) · [OWASP Session Management](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html). |
 | Turnstile solo en el login web y en el cambio de contraseña de sesiones que no son `desktop` ni `android`. | En clientes nativos se combinan el bloqueo por cuenta, los límites por IP o prefijo y la concurrencia de login. |
-| GamerPay queda fuera del contrato de auth. | RES reportó el cierre del proveedor. La retirada como fuente de precios corresponde a las pistas de precios. [Anuncio de GamerPay recogido por RES](https://x.com/GamerPayGG/status/2049833281282028005). |
 
 ## Referencias
 

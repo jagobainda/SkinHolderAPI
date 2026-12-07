@@ -12,11 +12,9 @@ public partial class Logger
 
     public int LogPlaceId { get; set; }
 
-    public int UserId { get; set; }
+    public int? UserId { get; set; }
 
     public virtual Logplace LogPlace { get; set; } = null!;
 
     public virtual Logtype LogType { get; set; } = null!;
-
-    public virtual User User { get; set; } = null!;
 }

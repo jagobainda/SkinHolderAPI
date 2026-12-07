@@ -4,11 +4,9 @@ public partial class Item
 {
     public int Itemid { get; set; }
 
-    public string Nombre { get; set; } = null!;
+    public string Markethashname { get; set; } = null!;
 
-    public string Hashnamesteam { get; set; } = null!;
-
-    public string Gamerpaynombre { get; set; } = null!;
+    public virtual ICollection<Itemprecio> Itemprecios { get; set; } = new List<Itemprecio>();
 
     public virtual ICollection<Useritem> Useritems { get; set; } = new List<Useritem>();
 }

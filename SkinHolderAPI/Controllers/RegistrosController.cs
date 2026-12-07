@@ -11,79 +11,46 @@ namespace SkinHolderAPI.Controllers;
 [Authorize]
 public class RegistrosController(IRegistrosLogic registrosLogic) : ControllerBase
 {
-    private readonly IRegistrosLogic _registrosLogic = registrosLogic;
-
-    /// <summary>Consulta el último registro de cartera del usuario.</summary>
-    [HttpGet("GetLastRegistro")]
-    [ProducesResponseType<RegistroDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> GetLastRegistro()
-    {
-        var userId = GetUserId();
-
-        var registro = await _registrosLogic.GetLastRegistroAsync(userId);
-
-        if (registro == null) return BadRequest();
-
-        return Ok(registro);
-    }
-
-    /// <summary>Consulta los registros de cartera del usuario.</summary>
     [HttpGet]
+    [EndpointSummary("Consulta los registros de cartera del usuario, del más reciente al más antiguo.")]
     [ProducesResponseType<List<RegistroDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status204NoContent)]
-    public async Task<IActionResult> Get()
-    {
-        var userId = GetUserId();
+    public async Task<ActionResult<List<RegistroDto>>> GetAsync(CancellationToken cancellationToken) =>
+        Ok(await registrosLogic.GetRegistrosAsync(User.GetUserId(), cancellationToken));
 
-        var registros = await _registrosLogic.GetRegistrosAsync(userId);
+    [HttpGet("last")]
+    [EndpointSummary("Consulta el último registro de cartera del usuario.")]
+    [ProducesResponseType<RegistroDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IActionResult> GetLastAsync(CancellationToken cancellationToken) =>
+        await registrosLogic.GetLastRegistroAsync(User.GetUserId(), cancellationToken) is { } registro
+            ? Ok(registro)
+            : this.ApiProblem(ApiErrors.RegistroNotFound);
 
-        if (registros.Count == 0) return NoContent();
-
-        return Ok(registros);
-    }
-
-    /// <summary>Crea un registro de cartera y devuelve su identificador.</summary>
     [HttpPost]
-    [ProducesResponseType<long>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Create([FromBody] RegistroDto registroDto)
+    [EndpointSummary("Crea un registro de cartera con los precios de las posiciones actuales en una sola transacción.")]
+    [ProducesResponseType<RegistroDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    public async Task<IActionResult> CreateAsync([FromBody] CreateRegistroRequest request, CancellationToken cancellationToken)
     {
-        if (registroDto == null) return BadRequest("Registro cannot be null");
-
-        var userId = GetUserId();
-
-        if (userId != registroDto.Userid) return BadRequest("User ID mismatch.");
-
-        if (registroDto == null) return BadRequest("Registro cannot be null");
-
-        var registroId = await _registrosLogic.CreateRegistroAsync(registroDto);
-
-        return registroId != 0 ? Ok(registroId) : BadRequest("Failed to create registro.");
+        var (registro, error) = await registrosLogic.CreateRegistroAsync(User.GetUserId(), request, cancellationToken);
+        return error is null ? StatusCode(StatusCodes.Status201Created, registro) : this.ApiProblem(error);
     }
 
-    /// <summary>Elimina un registro de cartera propio.</summary>
-    [HttpDelete]
-    [ProducesResponseType<string>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    [ProducesResponseType<string>(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Delete(long registroId)
-    {
-        if (registroId < 1) return BadRequest("Invalid registroId.");
+    [HttpGet("{registroId:long}/precios")]
+    [EndpointSummary("Consulta los precios guardados en un registro propio.")]
+    [ProducesResponseType<List<RegistroPrecioDto>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IActionResult> GetPreciosAsync(long registroId, CancellationToken cancellationToken) =>
+        await registrosLogic.GetPreciosAsync(User.GetUserId(), registroId, cancellationToken) is { } precios
+            ? Ok(precios)
+            : this.ApiProblem(ApiErrors.RegistroNotFound);
 
-        var userId = GetUserId();
-
-        var registro = await _registrosLogic.GetRegistroAsync(registroId);
-
-        if (registro == null) return NotFound("Registro not found.");
-
-        if (registro.Userid != userId) return Forbid();
-
-        var success = await _registrosLogic.DeleteRegistroAsync(registroId);
-
-        return success ? Ok("Registro deleted successfully.") : BadRequest("Failed to delete registro.");
-    }
-
-    private int GetUserId() => User.GetUserId();
+    [HttpDelete("{registroId:long}")]
+    [EndpointSummary("Elimina un registro propio y sus precios.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IActionResult> DeleteAsync(long registroId, CancellationToken cancellationToken) =>
+        await registrosLogic.DeleteRegistroAsync(User.GetUserId(), registroId, cancellationToken)
+            ? NoContent()
+            : this.ApiProblem(ApiErrors.RegistroNotFound);
 }

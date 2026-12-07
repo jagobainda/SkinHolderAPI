@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.Application.Stats;
 using SkinHolderAPI.DTOs.Stats;
 using SkinHolderAPI.Utils;
@@ -12,11 +13,10 @@ namespace SkinHolderAPI.Controllers;
 [ApiController]
 [Authorize]
 [Route("stats")]
-[TypeFilter(typeof(StatsDateRangeFilter))]
+[TypeFilter(typeof(StatsQueryFilter))]
 [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
 public class StatsController(IStatsLogic statsLogic) : ControllerBase
 {
-    /// <summary>Returns the portfolio totals, current cost basis and changes across the selected snapshots.</summary>
     [HttpGet("summary")]
     [ProducesResponseType<StatsSummaryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
@@ -29,7 +29,6 @@ public class StatsController(IStatsLogic statsLogic) : ControllerBase
     public async Task<ActionResult<EvolutionDto>> GetEvolutionAsync([FromQuery] StatsQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetEvolutionAsync(User.GetUserId(), query, cancellationToken));
 
-    /// <summary>Estimates each item's contribution to a change between two of the current user's snapshots.</summary>
     [HttpGet("attribution")]
     [ProducesResponseType<AttributionDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
@@ -47,7 +46,7 @@ public class StatsController(IStatsLogic statsLogic) : ControllerBase
         }
 
         var attribution = await statsLogic.GetAttributionAsync(User.GetUserId(), registroId, compareTo, query.Market, cancellationToken);
-        return attribution == null ? NotFound() : Ok(attribution);
+        return attribution == null ? RegistroNotFound() : Ok(attribution);
     }
 
     [HttpGet("items")]
@@ -56,7 +55,6 @@ public class StatsController(IStatsLogic statsLogic) : ControllerBase
     public async Task<ActionResult<ItemsDto>> GetItemsAsync([FromQuery] StatsPageQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetItemsAsync(User.GetUserId(), query, cancellationToken));
 
-    /// <summary>Returns the stored unit price series and estimated values based on the current quantity of a catalogue item.</summary>
     [HttpGet("items/{itemId}/history")]
     [ProducesResponseType<ItemHistoryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
@@ -70,28 +68,24 @@ public class StatsController(IStatsLogic statsLogic) : ControllerBase
     public async Task<ActionResult<MoversDto>> GetMoversAsync([FromQuery] StatsMoversQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetMoversAsync(User.GetUserId(), query, cancellationToken));
 
-    /// <summary>Groups current holdings by item category and measures concentration in the latest selected snapshot.</summary>
     [HttpGet("composition")]
     [ProducesResponseType<CompositionDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     public async Task<ActionResult<CompositionDto>> GetCompositionAsync([FromQuery] StatsQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetCompositionAsync(User.GetUserId(), query, cancellationToken));
 
-    /// <summary>Returns snapshot frequency and intervals, and login activity by client, device and Madrid calendar month.</summary>
     [HttpGet("activity")]
     [ProducesResponseType<ActivityDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     public async Task<ActionResult<ActivityDto>> GetActivityAsync([FromQuery] StatsDateQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetActivityAsync(User.GetUserId(), query, cancellationToken));
 
-    /// <summary>Returns a page of stored portfolio snapshots with the change from the previous snapshot.</summary>
     [HttpGet("registros")]
     [ProducesResponseType<PageDto<RegistroStatsDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
     public async Task<ActionResult<PageDto<RegistroStatsDto>>> GetRegistrosAsync([FromQuery] StatsPageQuery query, CancellationToken cancellationToken) =>
         Ok(await statsLogic.GetRegistrosAsync(User.GetUserId(), query, cancellationToken));
 
-    /// <summary>Returns a stored portfolio snapshot, its item prices and estimated values at current quantities.</summary>
     [HttpGet("registros/{registroId}")]
     [ProducesResponseType<RegistroDetailDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
@@ -100,13 +94,16 @@ public class StatsController(IStatsLogic statsLogic) : ControllerBase
         [FromRoute, Range(1L, long.MaxValue)] long registroId, [FromQuery] StatsMarketQuery query, CancellationToken cancellationToken)
     {
         var registro = await statsLogic.GetRegistroAsync(User.GetUserId(), registroId, query.Market, cancellationToken);
-        return registro == null ? NotFound() : Ok(registro);
+        return registro == null ? RegistroNotFound() : Ok(registro);
     }
+
+    private ObjectResult RegistroNotFound() =>
+        Problem(statusCode: StatusCodes.Status404NotFound, extensions: AuthHttp.Extensions("registro_not_found"));
 }
 
-public class StatsDateRangeFilter(IStatsLogic statsLogic) : IAsyncActionFilter
+public class StatsQueryFilter(IStatsLogic statsLogic) : ActionFilterAttribute, IAlwaysRunResultFilter
 {
-    public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+    public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
         var query = context.ActionArguments.Values.OfType<StatsDateQuery>().FirstOrDefault();
         if (query is { From: null, To: { } to } &&
@@ -118,5 +115,11 @@ public class StatsDateRangeFilter(IStatsLogic statsLogic) : IAsyncActionFilter
         }
 
         await next();
+    }
+
+    public override void OnResultExecuting(ResultExecutingContext context)
+    {
+        if (context.Result is ObjectResult { Value: ValidationProblemDetails problem })
+            problem.Extensions.TryAdd("code", AuthErrors.ValidationFailed);
     }
 }

@@ -16,19 +16,9 @@ public class LogDataService(SkinHolderLogDbContext dbContext, ILogger<LogDataSer
 
     public async Task<bool> AddLogAsync(Logger logger)
     {
-        try
-        {
-            await _dbContext.Loggers.AddAsync(logger);
-
-            await _dbContext.SaveChangesAsync();
-
-            return true;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en AddLogAsync al persistir log en base de datos");
-            return false;
-        }
+        _dbContext.Loggers.Add(logger);
+        await _dbContext.SaveChangesAsync();
+        return true;
     }
 
     public async Task<bool> DeleteOldLogsAsync(DateTime cutoffDate)

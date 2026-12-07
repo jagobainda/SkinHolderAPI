@@ -9,146 +9,64 @@ namespace SkinHolderAPI.Application.Registros;
 
 public interface IRegistrosLogic
 {
-    public Task<List<RegistroDto>> GetRegistrosAsync(int userId);
-    public Task<RegistroDto?> GetRegistroAsync(long registroId);
-    public Task<RegistroDto?> GetLastRegistroAsync(int userId);
-    public Task<long> CreateRegistroAsync(RegistroDto registroDto);
-    public Task<bool> DeleteRegistroAsync(long registroId);
+    public Task<List<RegistroDto>> GetRegistrosAsync(int userId, CancellationToken cancellationToken);
+    public Task<RegistroDto?> GetLastRegistroAsync(int userId, CancellationToken cancellationToken);
+    public Task<List<RegistroPrecioDto>?> GetPreciosAsync(int userId, long registroId, CancellationToken cancellationToken);
+    public Task<(RegistroDto? Registro, ApiError? Error)> CreateRegistroAsync(int userId, CreateRegistroRequest request, CancellationToken cancellationToken);
+    public Task<bool> DeleteRegistroAsync(int userId, long registroId, CancellationToken cancellationToken);
 }
 
 public class RegistrosLogic(IRegistrosDataService registrosDataService, IMapper mapper, IConfiguration config, ILogger<RegistrosLogic> logger) : BaseLogic(mapper, config, logger), IRegistrosLogic
 {
-    private readonly IRegistrosDataService _registrosDataService = registrosDataService;
+    private const int MaxPrecios = 250;
 
-    public async Task<List<RegistroDto>> GetRegistrosAsync(int userId)
+    public async Task<List<RegistroDto>> GetRegistrosAsync(int userId, CancellationToken cancellationToken) =>
+        _mapper.Map<List<RegistroDto>>(await registrosDataService.GetRegistrosAsync(userId, cancellationToken));
+
+    public async Task<RegistroDto?> GetLastRegistroAsync(int userId, CancellationToken cancellationToken) =>
+        await registrosDataService.GetLastRegistroAsync(userId, cancellationToken) is { } registro ? _mapper.Map<RegistroDto>(registro) : null;
+
+    public async Task<List<RegistroPrecioDto>?> GetPreciosAsync(int userId, long registroId, CancellationToken cancellationToken) =>
+        await registrosDataService.GetPreciosAsync(userId, registroId, cancellationToken) is { } precios ? _mapper.Map<List<RegistroPrecioDto>>(precios) : null;
+
+    public async Task<(RegistroDto? Registro, ApiError? Error)> CreateRegistroAsync(int userId, CreateRegistroRequest request, CancellationToken cancellationToken)
     {
-        _logger.LogInformation("GetRegistrosAsync llamado para userId={UserId}", userId);
+        if (Validate(request.Precios) is { } message) return (null, ApiErrors.RegistroPreciosInvalid(message));
 
-        try
+        var registro = new Registro
         {
-            var registros = await _registrosDataService.GetRegistrosAsync(userId);
-
-            if (registros == null || registros.Count == 0)
+            Userid = userId,
+            Fechahora = WholeSeconds(SpainTime.Now),
+            Itemprecios = request.Precios.Select(precio => new Itemprecio
             {
-                _logger.LogWarning("GetRegistrosAsync no devolvió registros para userId={UserId}", userId);
-                return [];
-            }
+                Itemid = precio.ItemId,
+                Preciosteam = precio.PrecioSteam,
+                Preciocsfloat = precio.PrecioCsFloat,
+                Preciobuff = precio.PrecioBuff
+            }).ToList()
+        };
 
-            var result = registros.Select(r => _mapper.Map<RegistroDto>(r)).ToList();
+        if (!await registrosDataService.CreateRegistroAsync(registro, cancellationToken))
+            return (null, ApiErrors.RegistroPreciosInvalid("Cada itemId debe ser una posición actual del usuario y cada total no puede superar 999.999.999.999,99."));
 
-            _logger.LogInformation("GetRegistrosAsync completado: {Count} registros para userId={UserId}", result.Count, userId);
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en GetRegistrosAsync para userId={UserId}", userId);
-            throw;
-        }
+        return (_mapper.Map<RegistroDto>(registro), null);
     }
 
-    public async Task<RegistroDto?> GetRegistroAsync(long registroId)
+    public Task<bool> DeleteRegistroAsync(int userId, long registroId, CancellationToken cancellationToken) =>
+        registrosDataService.DeleteRegistroAsync(userId, registroId, cancellationToken);
+
+    private static string? Validate(List<RegistroPrecioRequest> precios)
     {
-        _logger.LogInformation("GetRegistroAsync llamado para registroId={RegistroId}", registroId);
+        if (precios.Count is < 1 or > MaxPrecios) return "La lista debe tener entre 1 y 250 precios.";
+        if (precios.Any(precio => precio is null)) return "Cada elemento de la lista debe ser un precio.";
+        if (precios.DistinctBy(precio => precio.ItemId).Count() != precios.Count) return "Cada itemId debe aparecer una sola vez.";
+        if (!precios.All(precio => IsValidPrice(precio.PrecioSteam) && IsValidPrice(precio.PrecioCsFloat) && IsValidPrice(precio.PrecioBuff)))
+            return "Cada precio debe ser null o estar entre 0,01 y 99.999.999,99.";
 
-        try
-        {
-            var registro = await _registrosDataService.GetRegistroAsync(registroId);
-
-            if (registro == null)
-            {
-                _logger.LogWarning("GetRegistroAsync: registro no encontrado para registroId={RegistroId}", registroId);
-                return null;
-            }
-
-            _logger.LogInformation("GetRegistroAsync completado para registroId={RegistroId}", registroId);
-
-            return _mapper.Map<RegistroDto>(registro);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en GetRegistroAsync para registroId={RegistroId}", registroId);
-            throw;
-        }
+        return null;
     }
 
-    public async Task<RegistroDto?> GetLastRegistroAsync(int userId)
-    {
-        _logger.LogInformation("GetLastRegistroAsync llamado para userId={UserId}", userId);
+    private static bool IsValidPrice(decimal? price) => price is null or (>= 0.01m and <= Amount.Max);
 
-        try
-        {
-            var registro = await _registrosDataService.GetLastRegistroAsync(userId);
-
-            if (registro == null)
-            {
-                _logger.LogWarning("GetLastRegistroAsync: no se encontró último registro para userId={UserId}", userId);
-                return null;
-            }
-
-            _logger.LogInformation("GetLastRegistroAsync completado para userId={UserId}, registroId={RegistroId}", userId, registro.Registroid);
-
-            return _mapper.Map<RegistroDto>(registro);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en GetLastRegistroAsync para userId={UserId}", userId);
-            throw;
-        }
-    }
-
-    public async Task<long> CreateRegistroAsync(RegistroDto registroDto)
-    {
-        _logger.LogInformation("CreateRegistroAsync llamado para userId={UserId}", registroDto.Userid);
-
-        try
-        {
-            var registro = _mapper.Map<Registro>(registroDto);
-            registro.Fechahora = SpainTime.Now;
-
-            var registroId = await _registrosDataService.CreateRegistroAsync(registro);
-
-            if (registroId == 0)
-                _logger.LogWarning("CreateRegistroAsync falló al crear registro para userId={UserId}", registroDto.Userid);
-            else
-                _logger.LogInformation("CreateRegistroAsync completado: registroId={RegistroId} creado para userId={UserId}", registroId, registroDto.Userid);
-
-            return registroId;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en CreateRegistroAsync para userId={UserId}", registroDto.Userid);
-            throw;
-        }
-    }
-
-    public async Task<bool> DeleteRegistroAsync(long registroId)
-    {
-        _logger.LogInformation("DeleteRegistroAsync llamado para registroId={RegistroId}", registroId);
-
-        try
-        {
-            var registro = await _registrosDataService.GetRegistroAsync(registroId);
-
-            if (registro == null)
-            {
-                _logger.LogWarning("DeleteRegistroAsync: registro no encontrado para registroId={RegistroId}", registroId);
-                return false;
-            }
-
-            var result = await _registrosDataService.DeleteRegistroAsync(registro);
-
-            if (!result)
-                _logger.LogWarning("DeleteRegistroAsync falló al eliminar registroId={RegistroId}", registroId);
-            else
-                _logger.LogInformation("DeleteRegistroAsync completado: registroId={RegistroId} eliminado", registroId);
-
-            return result;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error en DeleteRegistroAsync para registroId={RegistroId}", registroId);
-            throw;
-        }
-    }
+    private static DateTime WholeSeconds(DateTime time) => time.AddTicks(-(time.Ticks % TimeSpan.TicksPerSecond));
 }
