@@ -40,5 +40,5 @@ Details: [.agents/general.md](.agents/general.md).
 | --- | --- |
 | Authentication contract (frozen) | [SkinHolderAPI/docs/auth.md](SkinHolderAPI/docs/auth.md) |
 | `/stats` endpoints and metrics | [SkinHolderAPI/docs/stats.md](SkinHolderAPI/docs/stats.md) |
-| Local MySQL, catalog import, scaffolding and user-secrets commands | [SkinHolderAPI/commands.md](SkinHolderAPI/commands.md) |
+| Local PostgreSQL test cluster, catalog import, scaffolding and user-secrets commands | [SkinHolderAPI/commands.md](SkinHolderAPI/commands.md) |
 | Technical decisions | [.agents/decisions/](.agents/decisions/) |

@@ -6,14 +6,10 @@ on:
     pull_request:
         branches: [master]
 
-# Cancela ejecuciones antiguas de la misma rama/PR cuando llega un push nuevo.
 concurrency:
     group: ci-${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
 
-# Build y auditoría corren en ubuntu-latest, como el servidor donde se despliega.
-# El formato corre en windows-latest porque el .editorconfig exige CRLF y el
-# checkout en Linux deja LF (fallaría `--verify-no-changes` en cada línea).
 jobs:
     format-check:
         runs-on: windows-latest
@@ -54,17 +50,16 @@ jobs:
     test:
         runs-on: ubuntu-latest
         env:
-            SKINHOLDER_TEST_MYSQL: "Server=127.0.0.1;Port=3307;User ID=root;Password=;"
+            SKINHOLDER_TEST_POSTGRES: "Host=127.0.0.1;Port=5433;Username=postgres"
         services:
-            mysql:
-                image: mysql:8.0
+            postgres:
+                image: postgres:18
                 env:
-                    MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
-                    MYSQL_ROOT_HOST: "%"
+                    POSTGRES_HOST_AUTH_METHOD: trust
                 ports:
-                    - 127.0.0.1:3307:3306
+                    - 127.0.0.1:5433:5432
                 options: >-
-                    --health-cmd="mysqladmin ping --host=127.0.0.1 --user=root --silent"
+                    --health-cmd="pg_isready -h 127.0.0.1 -U postgres"
                     --health-interval=5s
                     --health-timeout=5s
                     --health-retries=20

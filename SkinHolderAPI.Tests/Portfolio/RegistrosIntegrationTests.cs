@@ -1,4 +1,4 @@
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.Tests.Auth;
 using SkinHolderAPI.Utils;
 using System.Net;
@@ -25,6 +25,7 @@ public class RegistrosIntegrationTests
             positions[itemId] = (await created.ReadJsonAsync(HttpStatusCode.Created)).GetProperty("userItemId").GetInt64();
         }
 
+        var beforeUtc = DateTime.UtcNow;
         using var response = await client.PostAsJsonAsync("/Registros", new
         {
             userId = 999,
@@ -35,6 +36,7 @@ public class RegistrosIntegrationTests
                 new { itemId = chroma, precioSteam = 1.005m }
             }
         }, CancellationToken);
+        var afterUtc = DateTime.UtcNow;
         var registro = await response.ReadJsonAsync(HttpStatusCode.Created);
         registro.AssertKeys("registroId", "fechaHora", "totalSteam", "totalCsFloat", "totalBuff");
         Assert.Equal(11.32m, registro.GetProperty("totalSteam").GetDecimal());
@@ -43,10 +45,10 @@ public class RegistrosIntegrationTests
         var fechaHora = registro.GetProperty("fechaHora").GetDateTimeOffset();
         Assert.Equal(SpainTime.ToOffset(fechaHora.DateTime).Offset, fechaHora.Offset);
         Assert.Equal(0, fechaHora.Ticks % TimeSpan.TicksPerSecond);
-        Assert.InRange(fechaHora.UtcDateTime, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(5));
+        AuthTestHost.AssertMadridWallTimeInUtcRange(fechaHora.DateTime, beforeUtc, afterUtc);
         var registroId = registro.GetProperty("registroId").GetInt64();
         Assert.Equal(await host.UserIdAsync(AuthTestHost.Username), Assert.IsType<int>(await host.ScalarAsync(
-            "SELECT userid FROM registros WHERE registroid = @id", new MySqlParameter("@id", registroId))));
+            "SELECT userid FROM registros WHERE registroid = @id", new NpgsqlParameter("@id", registroId))));
         Assert.Equal("3|2.15|3.10|2.95|null", await host.PrecioRowAsync(registroId, redline));
         Assert.Equal("2|null|1.01|null|null", await host.PrecioRowAsync(registroId, chroma));
         Assert.Equal("7|0.50|null|null|null", await host.PrecioRowAsync(registroId, sticker));
@@ -81,6 +83,28 @@ public class RegistrosIntegrationTests
     }
 
     [Fact]
+    public async Task CreateRegistro_StoresMadridWallTimeAndServesItWithTheMadridOffset()
+    {
+        await using var host = await AuthTestHost.CreateAsync();
+        var chroma = await host.AddItemAsync("Chroma Case");
+        using var client = await host.LoginAsync(AuthTestHost.Username);
+        using var position = await client.PostAsJsonAsync("/UserItems", new { itemId = chroma, cantidad = 1 }, CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, position.StatusCode);
+
+        var beforeUtc = DateTime.UtcNow;
+        using var response = await client.PostAsJsonAsync("/Registros", new { precios = new[] { new { itemId = chroma, precioSteam = 1m } } }, CancellationToken);
+        var afterUtc = DateTime.UtcNow;
+        var registro = await response.ReadJsonAsync(HttpStatusCode.Created);
+
+        var stored = Assert.IsType<DateTime>(await host.ScalarAsync("SELECT fechahora FROM registros WHERE registroid = @id",
+            new NpgsqlParameter("@id", registro.GetProperty("registroId").GetInt64())));
+        AuthTestHost.AssertMadridWallTimeInUtcRange(stored, beforeUtc, afterUtc);
+        var fechaHora = registro.GetProperty("fechaHora").GetDateTimeOffset();
+        Assert.Equal(stored, fechaHora.DateTime);
+        Assert.Equal(SpainTime.Zone.GetUtcOffset(stored), fechaHora.Offset);
+    }
+
+    [Fact]
     public async Task CreateRegistro_RejectsInvalidPreciosWithoutWritingAnything()
     {
         const string otherUser = "otra.cuenta";
@@ -89,7 +113,7 @@ public class RegistrosIntegrationTests
         var owned = await host.AddItemAsync("Chroma Case");
         var foreign = await host.AddItemAsync("Operation Breakout Weapon Case");
         await host.ExecuteAsync("INSERT INTO useritems (userid, itemid, cantidad) VALUES (@userId, @itemId, 1)",
-            new MySqlParameter("@userId", await host.UserIdAsync(otherUser)), new MySqlParameter("@itemId", foreign));
+            new NpgsqlParameter("@userId", await host.UserIdAsync(otherUser)), new NpgsqlParameter("@itemId", foreign));
         using var client = await host.LoginAsync(AuthTestHost.Username);
         using var position = await client.PostAsJsonAsync("/UserItems", new { itemId = owned, cantidad = 1_000_000 }, CancellationToken);
         Assert.Equal(HttpStatusCode.Created, position.StatusCode);
@@ -149,8 +173,8 @@ public class RegistrosIntegrationTests
             (14, @userId, '2025-12-31 23:59:59', 5.00, 4.00, 3.00),
             (15, @otherUserId, '2027-01-01 00:00:00', 1.00, 1.00, 1.00);
             INSERT INTO itemprecio (registroid, itemid, cantidad, preciosteam) VALUES (12, @itemId, 2, 10.00), (13, @itemId, 2, NULL);
-            """, new MySqlParameter("@userId", await host.UserIdAsync(AuthTestHost.Username)),
-            new MySqlParameter("@otherUserId", await host.UserIdAsync(otherUser)), new MySqlParameter("@itemId", chroma));
+            """, new NpgsqlParameter("@userId", await host.UserIdAsync(AuthTestHost.Username)),
+            new NpgsqlParameter("@otherUserId", await host.UserIdAsync(otherUser)), new NpgsqlParameter("@itemId", chroma));
 
         using var listResponse = await client.GetAsync("/Registros", CancellationToken);
         var registros = await listResponse.ReadJsonAsync(HttpStatusCode.OK);
@@ -192,10 +216,9 @@ public class RegistrosIntegrationTests
         await using var host = await AuthTestHost.CreateAsync();
         await host.ExecuteAsync("""
             INSERT INTO items (itemid, markethashname)
-            WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
-            SELECT i, CONCAT('Sticker | Batch ', i) FROM n;
+            SELECT i, CONCAT('Sticker | Batch ', i) FROM generate_series(1, 250) AS i;
             INSERT INTO useritems (userid, itemid, cantidad) SELECT @userId, itemid, 1000000 FROM items;
-            """, new MySqlParameter("@userId", await host.UserIdAsync(AuthTestHost.Username)));
+            """, new NpgsqlParameter("@userId", await host.UserIdAsync(AuthTestHost.Username)));
         using var client = await host.LoginAsync(AuthTestHost.Username);
 
         using var overflow = await client.PostAsJsonAsync("/Registros",
@@ -213,7 +236,7 @@ public class RegistrosIntegrationTests
         Assert.Equal(999_999_900_000m, registro.GetProperty("totalBuff").GetDecimal());
         Assert.Equal(JsonValueKind.Null, registro.GetProperty("totalCsFloat").ValueKind);
         Assert.Equal(250L, await host.CountAsync("itemprecio"));
-        Assert.Equal("999999900000.00", Assert.IsType<string>(await host.ScalarAsync("SELECT CAST(totalbuff AS CHAR) FROM registros")));
+        Assert.Equal("999999900000.00", Assert.IsType<string>(await host.ScalarAsync("SELECT totalbuff::text FROM registros")));
     }
 
     [Fact]
@@ -225,6 +248,7 @@ public class RegistrosIntegrationTests
         using var position = await client.PostAsJsonAsync("/UserItems", new { itemId = chroma, cantidad = 2, precioMedioCompra = 1.50m }, CancellationToken);
         Assert.Equal(HttpStatusCode.Created, position.StatusCode);
 
+        var beforeUtc = DateTime.UtcNow;
         using var response = await client.PostAsJsonAsync("/Registros", new
         {
             cantidad = 500,
@@ -233,10 +257,13 @@ public class RegistrosIntegrationTests
             fechaHora = "2000-01-01T00:00:00+01:00",
             precios = new[] { new { itemId = chroma, precioSteam = 3.10m, cantidad = 500, precioMedioCompra = 0.01m, totalSteam = 9m } }
         }, CancellationToken);
+        var afterUtc = DateTime.UtcNow;
 
         var registro = await response.ReadJsonAsync(HttpStatusCode.Created);
         Assert.Equal(6.20m, registro.GetProperty("totalSteam").GetDecimal());
-        Assert.InRange(registro.GetProperty("fechaHora").GetDateTimeOffset().UtcDateTime, DateTime.UtcNow.AddMinutes(-5), DateTime.UtcNow.AddMinutes(5));
+        var fechaHora = registro.GetProperty("fechaHora").GetDateTimeOffset();
+        Assert.Equal(SpainTime.ToOffset(fechaHora.DateTime).Offset, fechaHora.Offset);
+        AuthTestHost.AssertMadridWallTimeInUtcRange(fechaHora.DateTime, beforeUtc, afterUtc);
         Assert.Equal("2|1.50|3.10|null|null", await host.PrecioRowAsync(registro.GetProperty("registroId").GetInt64(), chroma));
     }
 

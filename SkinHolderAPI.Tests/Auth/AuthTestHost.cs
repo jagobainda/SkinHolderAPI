@@ -5,10 +5,11 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.DTOs.Auth;
 using SkinHolderAPI.Models;
+using SkinHolderAPI.Utils;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -26,10 +27,10 @@ internal sealed class AuthTestHost : IAsyncDisposable
     private readonly string _logDatabase = $"sh_log_test_{Guid.NewGuid():N}";
     private readonly Factory _factory;
 
-    private AuthTestHost(MySqlConnectionStringBuilder settings, Dictionary<string, string?> overrides, string environment,
+    private AuthTestHost(NpgsqlConnectionStringBuilder settings, Dictionary<string, string?> overrides, string environment,
         bool useKestrel, Func<HttpMessageHandler>? turnstileHandler)
     {
-        _serverConnection = settings.ConnectionString;
+        _serverConnection = new NpgsqlConnectionStringBuilder(settings.ConnectionString) { Database = "postgres" }.ConnectionString;
         ConnectionString = WithDatabase(_database);
         var logConnectionString = WithDatabase(_logDatabase);
         overrides["ConnectionStrings:DefaultConnection"] = ConnectionString;
@@ -81,15 +82,28 @@ internal sealed class AuthTestHost : IAsyncDisposable
         return Assert.IsType<T>(result);
     }
 
+    public static void AssertMadridWallTimeInUtcRange(DateTime wallTime, DateTime beforeUtc, DateTime afterUtc)
+    {
+        wallTime = DateTime.SpecifyKind(wallTime, DateTimeKind.Unspecified);
+        Assert.False(SpainTime.Zone.IsInvalidTime(wallTime));
+        var offsets = SpainTime.Zone.IsAmbiguousTime(wallTime)
+            ? SpainTime.Zone.GetAmbiguousTimeOffsets(wallTime)
+            : [SpainTime.Zone.GetUtcOffset(wallTime)];
+        var earliestUtc = beforeUtc.AddSeconds(-1);
+        var latestUtc = afterUtc.AddSeconds(1);
+        var possibleUtcTimes = offsets.Select(offset => new DateTimeOffset(wallTime, offset).UtcDateTime);
+        Assert.Contains(possibleUtcTimes, utc => utc >= earliestUtc && utc <= latestUtc);
+    }
+
     public static async Task<AuthTestHost> CreateAsync(Dictionary<string, string?>? overrides = null, string environment = "Testing",
         bool useKestrel = false, Func<HttpMessageHandler>? turnstileHandler = null)
     {
-        var connectionString = Environment.GetEnvironmentVariable("SKINHOLDER_TEST_MYSQL");
-        if (string.IsNullOrWhiteSpace(connectionString)) Assert.Skip("SKINHOLDER_TEST_MYSQL no está configurada.");
+        var connectionString = Environment.GetEnvironmentVariable("SKINHOLDER_TEST_POSTGRES");
+        if (string.IsNullOrWhiteSpace(connectionString)) Assert.Skip("SKINHOLDER_TEST_POSTGRES no está configurada.");
 
-        var settings = new MySqlConnectionStringBuilder(connectionString) { SslMode = MySqlSslMode.Disabled };
-        if (settings.Server is not ("127.0.0.1" or "::1" or "localhost") || !string.IsNullOrEmpty(settings.Database))
-            throw new InvalidOperationException("SKINHOLDER_TEST_MYSQL debe apuntar a MySQL en loopback sin indicar base de datos.");
+        var settings = new NpgsqlConnectionStringBuilder(connectionString);
+        if (settings.Host is not ("127.0.0.1" or "::1" or "localhost") || !string.IsNullOrEmpty(settings.Database))
+            throw new InvalidOperationException("SKINHOLDER_TEST_POSTGRES debe apuntar a PostgreSQL en loopback sin indicar base de datos.");
 
         var host = new AuthTestHost(settings, overrides ?? [], environment, useKestrel, turnstileHandler);
         try
@@ -104,29 +118,29 @@ internal sealed class AuthTestHost : IAsyncDisposable
         }
     }
 
-    public Task<object?> ScalarAsync(string sql, params MySqlParameter[] parameters) =>
+    public Task<object?> ScalarAsync(string sql, params NpgsqlParameter[] parameters) =>
         WithCommandAsync(_database, sql, (command, cancellationToken) => command.ExecuteScalarAsync(cancellationToken), parameters);
 
-    public Task<object?> LogScalarAsync(string sql, params MySqlParameter[] parameters) =>
+    public Task<object?> LogScalarAsync(string sql, params NpgsqlParameter[] parameters) =>
         WithCommandAsync(_logDatabase, sql, (command, cancellationToken) => command.ExecuteScalarAsync(cancellationToken), parameters);
 
-    public Task ExecuteAsync(string sql, params MySqlParameter[] parameters) =>
+    public Task ExecuteAsync(string sql, params NpgsqlParameter[] parameters) =>
         WithCommandAsync(_database, sql, (command, cancellationToken) => command.ExecuteNonQueryAsync(cancellationToken), parameters);
 
     public Task AddUserAsync(string username) => ExecuteAsync(
         "INSERT INTO users (username, passwordhash, createdat) VALUES (@username, @hash, '2025-01-14 16:30:00');",
-        new MySqlParameter("@username", username), new MySqlParameter("@hash", Passwords.Hash(new User { Username = username }, Password)));
+        new NpgsqlParameter("@username", username), new NpgsqlParameter("@hash", Passwords.Hash(new User { Username = username }, Password)));
 
     public async Task<int> UserIdAsync(string username) => Assert.IsType<int>(
-        await ScalarAsync("SELECT userid FROM users WHERE username = @username", new MySqlParameter("@username", username)));
+        await ScalarAsync("SELECT userid FROM users WHERE username = @username", new NpgsqlParameter("@username", username)));
 
-    private async Task<T> WithCommandAsync<T>(string database, string sql, Func<MySqlCommand, CancellationToken, Task<T>> execute,
-        MySqlParameter[] parameters)
+    private async Task<T> WithCommandAsync<T>(string database, string sql, Func<NpgsqlCommand, CancellationToken, Task<T>> execute,
+        NpgsqlParameter[] parameters)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var connection = new MySqlConnection(WithDatabase(database));
+        await using var connection = new NpgsqlConnection(WithDatabase(database));
         await connection.OpenAsync(cancellationToken);
-        using var command = new MySqlCommand(sql, connection);
+        using var command = new NpgsqlCommand(sql, connection);
         command.Parameters.AddRange(parameters);
         return await execute(command, cancellationToken);
     }
@@ -141,35 +155,39 @@ internal sealed class AuthTestHost : IAsyncDisposable
         {
             ClearPool(ConnectionString);
             ClearPool(WithDatabase(_logDatabase));
-            await using var connection = new MySqlConnection(_serverConnection);
-            await connection.OpenAsync();
-            using var command = new MySqlCommand($"DROP DATABASE IF EXISTS `{_database}`; DROP DATABASE IF EXISTS `{_logDatabase}`;", connection);
-            await command.ExecuteNonQueryAsync();
+            foreach (var database in new[] { _database, _logDatabase })
+                await ExecuteOnServerAsync($"DROP DATABASE IF EXISTS {database} WITH (FORCE)", CancellationToken.None);
         }
     }
 
     private async Task InitializeAsync(CancellationToken cancellationToken)
     {
-        var scriptPath = Path.Combine(AppContext.BaseDirectory, "create_db_mysql.sql");
-        var sql = (await File.ReadAllTextAsync(scriptPath, cancellationToken))
-            .Replace("SkinHolderDB", _database, StringComparison.Ordinal)
-            .Replace("SkinHolderLog", _logDatabase, StringComparison.Ordinal);
-
-        await using var connection = new MySqlConnection(_serverConnection);
-        await connection.OpenAsync(cancellationToken);
-        await new MySqlScript(connection, sql).ExecuteAsync(cancellationToken);
+        foreach (var (database, script) in new[] { (_database, "skinholderdb.sql"), (_logDatabase, "skinholderlog.sql") })
+        {
+            await ExecuteOnServerAsync($"CREATE DATABASE {database} ENCODING 'UTF8' TEMPLATE template0", cancellationToken);
+            var sql = await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, script), cancellationToken);
+            await WithCommandAsync(database, sql, (command, token) => command.ExecuteNonQueryAsync(token), []);
+        }
 
         await AddUserAsync(Username);
     }
 
+    private async Task ExecuteOnServerAsync(string sql, CancellationToken cancellationToken)
+    {
+        await using var connection = new NpgsqlConnection(_serverConnection);
+        await connection.OpenAsync(cancellationToken);
+        using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
     private static void ClearPool(string connectionString)
     {
-        using var connection = new MySqlConnection(connectionString);
-        MySqlConnection.ClearPool(connection);
+        using var connection = new NpgsqlConnection(connectionString);
+        NpgsqlConnection.ClearPool(connection);
     }
 
     private string WithDatabase(string database) =>
-        new MySqlConnectionStringBuilder(_serverConnection) { Database = database }.ConnectionString;
+        new NpgsqlConnectionStringBuilder(_serverConnection) { Database = database }.ConnectionString;
 
     internal sealed class TestClock : TimeProvider
     {

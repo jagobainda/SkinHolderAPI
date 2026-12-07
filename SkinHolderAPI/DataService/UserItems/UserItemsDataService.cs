@@ -1,5 +1,5 @@
 using Microsoft.EntityFrameworkCore;
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
 
@@ -36,7 +36,7 @@ public class UserItemsDataService(SkinHolderDbContext context) : IUserItemsDataS
             await context.SaveChangesAsync(cancellationToken);
             return true;
         }
-        catch (DbUpdateException exception) when (exception.InnerException is MySqlException { Number: (int)MySqlErrorCode.DuplicateKeyEntry })
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "ux_useritems_userid_itemid" })
         {
             return false;
         }

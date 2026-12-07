@@ -1,4 +1,4 @@
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.Tests.Auth;
 using System.Net;
 using System.Text.Json;
@@ -9,9 +9,9 @@ internal static class PortfolioTestExtensions
 {
     public static async Task<int> AddItemAsync(this AuthTestHost host, string marketHashName)
     {
-        await host.ExecuteAsync("INSERT INTO items (markethashname) VALUES (@name)", new MySqlParameter("@name", marketHashName));
+        await host.ExecuteAsync("INSERT INTO items (markethashname) VALUES (@name)", new NpgsqlParameter("@name", marketHashName));
         return Assert.IsType<int>(await host.ScalarAsync("SELECT itemid FROM items WHERE markethashname = @name",
-            new MySqlParameter("@name", marketHashName)));
+            new NpgsqlParameter("@name", marketHashName)));
     }
 
     public static async Task<long> CountAsync(this AuthTestHost host, string table) =>
@@ -19,10 +19,10 @@ internal static class PortfolioTestExtensions
 
     public static async Task<string> PrecioRowAsync(this AuthTestHost host, long registroId, int itemId) =>
         Assert.IsType<string>(await host.ScalarAsync("""
-            SELECT CONCAT_WS('|', cantidad, IFNULL(preciomediocompra, 'null'), IFNULL(preciosteam, 'null'),
-                IFNULL(preciocsfloat, 'null'), IFNULL(preciobuff, 'null'))
+            SELECT CONCAT_WS('|', cantidad, COALESCE(preciomediocompra::text, 'null'), COALESCE(preciosteam::text, 'null'),
+                COALESCE(preciocsfloat::text, 'null'), COALESCE(preciobuff::text, 'null'))
             FROM itemprecio WHERE registroid = @registroId AND itemid = @itemId
-            """, new MySqlParameter("@registroId", registroId), new MySqlParameter("@itemId", itemId)));
+            """, new NpgsqlParameter("@registroId", registroId), new NpgsqlParameter("@itemId", itemId)));
 
     public static async Task<JsonElement> ReadJsonAsync(this HttpResponseMessage response, HttpStatusCode status)
     {

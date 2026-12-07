@@ -22,7 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="..\SkinHolderAPI\Utils\create_db_mysql.sql" Link="create_db_mysql.sql" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\SkinHolderAPI\Utils\postgres\*.sql" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.DTOs.Auth;
 using SkinHolderAPI.Models;
@@ -116,7 +116,7 @@ public partial class AuthIntegrationTests
         var oldHasher = new PasswordHasher<User>(Options.Create(new PasswordHasherOptions { IterationCount = 100_000 }));
         var oldHash = oldHasher.HashPassword(user, AuthTestHost.Password);
         await host.ExecuteAsync("UPDATE users SET passwordhash = @hash WHERE username = @username",
-            new MySqlParameter("@hash", oldHash), new MySqlParameter("@username", user.Username));
+            new NpgsqlParameter("@hash", oldHash), new NpgsqlParameter("@username", user.Username));
         using var client = host.CreateClient();
 
         var tokens = await Task.WhenAll(LoginAsync(client), LoginAsync(client));
@@ -197,7 +197,7 @@ public partial class AuthIntegrationTests
             new { currentPassword = replacement });
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal(0L, Convert.ToInt64(await host.ScalarAsync("SELECT COUNT(*) FROM sessions"), CultureInfo.InvariantCulture));
-        Assert.Equal(0L, Convert.ToInt64(await host.ScalarAsync("SELECT isactive FROM users"), CultureInfo.InvariantCulture));
+        Assert.False(Assert.IsType<bool>(await host.ScalarAsync("SELECT isactive FROM users")));
         await AssertBearerRejectedAsync(client, current.AccessToken);
         await AssertBearerRejectedAsync(client, renewed.AccessToken);
     }
@@ -228,9 +228,9 @@ public partial class AuthIntegrationTests
         using var afterReset = await AttemptLoginAsync(client, "unknown.account", "incorrecta");
         await AssertProblemAsync(afterReset, HttpStatusCode.Unauthorized, "invalid_credentials");
         Assert.Equal(1, await host.ScalarAsync("SELECT failedattempts FROM loginlockouts WHERE username = @name",
-            new MySqlParameter("@name", "unknown.account")));
+            new NpgsqlParameter("@name", "unknown.account")));
         Assert.Equal(DBNull.Value, await host.ScalarAsync("SELECT lockeduntil FROM loginlockouts WHERE username = @name",
-            new MySqlParameter("@name", "unknown.account")));
+            new NpgsqlParameter("@name", "unknown.account")));
     }
 
     [Fact]

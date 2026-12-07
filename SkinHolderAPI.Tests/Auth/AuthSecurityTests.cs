@@ -1,10 +1,11 @@
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.DTOs.Auth;
 using SkinHolderAPI.Models;
+using SkinHolderAPI.Utils;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
@@ -22,7 +23,7 @@ public partial class AuthIntegrationTests
         var digest = Convert.ToHexString(SHA512.HashData(Encoding.UTF8.GetBytes(AuthTestHost.Password)));
         var wrapped = "w1$" + new PasswordLogic().Hash(new User(), digest);
         await host.ExecuteAsync("INSERT INTO users (username, passwordhash) VALUES ('legacy.sha512', @digest), ('legacy.wrapped', @wrapped)",
-            new MySqlParameter("@digest", digest), new MySqlParameter("@wrapped", wrapped));
+            new NpgsqlParameter("@digest", digest), new NpgsqlParameter("@wrapped", wrapped));
         using var client = host.CreateClient();
 
         foreach (var username in new[] { "legacy.sha512", "legacy.wrapped" })
@@ -336,11 +337,11 @@ public partial class AuthIntegrationTests
         await using var host = await AuthTestHost.CreateAsync();
         await host.ExecuteAsync("""
             INSERT INTO sessions (publicid, userid, client, ipaddress, refreshtokenhash, createdat, lastusedat, expiresat, absoluteexpiresat)
-            SELECT UUID(), userid, 'desktop', '127.0.0.1', RANDOM_BYTES(32),
-                UTC_TIMESTAMP() - INTERVAL 500 DAY, UTC_TIMESTAMP() - INTERVAL 500 DAY,
-                UTC_TIMESTAMP() - INTERVAL 470 DAY, UTC_TIMESTAMP() - INTERVAL 320 DAY FROM users;
+            SELECT gen_random_uuid(), userid, 'desktop', '127.0.0.1', sha256(gen_random_uuid()::text::bytea),
+                now() - interval '500 days', now() - interval '500 days',
+                now() - interval '470 days', now() - interval '320 days' FROM users;
             INSERT INTO loginlockouts (username, failedattempts, lastfailureat)
-            VALUES ('old.lockout', 1, UTC_TIMESTAMP() - INTERVAL 2 DAY), ('current.lockout', 1, UTC_TIMESTAMP());
+            VALUES ('old.lockout', 1, now() - interval '2 days'), ('current.lockout', 1, now());
             """);
         using var client = host.CreateClient();
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
@@ -351,6 +352,123 @@ public partial class AuthIntegrationTests
 
         Assert.Equal(0L, Convert.ToInt64(await host.ScalarAsync("SELECT COUNT(*) FROM sessions"), CultureInfo.InvariantCulture));
         Assert.Equal(1, await host.ScalarAsync("SELECT failedattempts FROM loginlockouts WHERE username = 'current.lockout'"));
+    }
+
+    [Fact]
+    public async Task Login_IgnoresCaseAndAccentsAndSharesTheLockoutAcrossVariants()
+    {
+        await using var host = await AuthTestHost.CreateAsync(new() { ["Auth:Lockout:FreeAttempts"] = "3" });
+        using var client = host.CreateClient();
+
+        foreach (var username in new[] { "Demo.Usuario", "DÉMO.usuario", "demo.usuário" })
+            Assert.Equal("1", new JsonWebTokenHandler().ReadJsonWebToken((await LoginAsync(client, username: username)).AccessToken).Subject);
+
+        foreach (var username in new[] { "DEMO.USUARIO", "démo.usuario", "Demo.Usuário" })
+        {
+            using var wrong = await AttemptLoginAsync(client, username, "incorrecta");
+            await AssertProblemAsync(wrong, HttpStatusCode.Unauthorized, "invalid_credentials");
+        }
+
+        using var locked = await AttemptLoginAsync(client, AuthTestHost.Username, AuthTestHost.Password);
+        await AssertProblemAsync(locked, HttpStatusCode.TooManyRequests, "locked_out");
+        Assert.Equal(3, await host.ScalarAsync("SELECT failedattempts FROM loginlockouts"));
+    }
+
+    [Fact]
+    public async Task Login_ConcurrentFailuresCountEveryAttempt()
+    {
+        await using var host = await AuthTestHost.CreateAsync(new()
+        {
+            ["Auth:Lockout:FreeAttempts"] = "100",
+            ["RateLimiting:Login:PermitLimit"] = "100"
+        });
+        using var client = host.CreateClient();
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => AttemptLoginAsync(client, AuthTestHost.Username, "incorrecta")));
+        foreach (var response in responses)
+            using (response)
+                await AssertProblemAsync(response, HttpStatusCode.Unauthorized, "invalid_credentials");
+
+        Assert.Equal(8, await host.ScalarAsync("SELECT failedattempts FROM loginlockouts"));
+    }
+
+    [Theory]
+    [InlineData("DEMO.USUARIO")]
+    [InlineData("demo.usuário")]
+    public async Task Users_UsernameUniquenessIgnoresCaseAndAccents(string username)
+    {
+        await using var host = await AuthTestHost.CreateAsync();
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => host.AddUserAsync(username));
+
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, exception.SqlState);
+        Assert.Equal("ux_users_username", exception.ConstraintName);
+    }
+
+    [Fact]
+    public async Task Users_CreatedAtDefaultsToMadridWallTimeWithoutFractions()
+    {
+        await using var host = await AuthTestHost.CreateAsync();
+
+        var beforeUtc = DateTime.UtcNow;
+        await host.ExecuteAsync("SET TIME ZONE 'UTC'; INSERT INTO users (username, passwordhash) VALUES ('nuevo.usuario', 'fixture')");
+        var afterUtc = DateTime.UtcNow;
+
+        var createdAt = Assert.IsType<DateTime>(await host.ScalarAsync("SELECT createdat FROM users WHERE username = 'nuevo.usuario'"));
+        Assert.Equal(0, createdAt.Ticks % TimeSpan.TicksPerSecond);
+        AssertMadridWallTimeInUtcRange(createdAt, beforeUtc, afterUtc);
+    }
+
+    [Fact]
+    public async Task Sessions_StoreUtcTimesUuidAndFixedSizeHashAndServeThemInUtc()
+    {
+        await using var host = await AuthTestHost.CreateAsync();
+        using var client = host.CreateClient();
+        var now = host.Clock.UtcNow();
+        var tokens = await LoginAsync(client);
+
+        var publicId = Assert.IsType<Guid>(await host.ScalarAsync("SELECT publicid FROM sessions"));
+        Assert.Equal(tokens.SessionId, publicId);
+        Assert.Equal(publicId.ToString(), new JsonWebTokenHandler().ReadJsonWebToken(tokens.AccessToken).GetClaim("sid").Value);
+        Assert.Equal(32, Assert.IsType<byte[]>(await host.ScalarAsync("SELECT refreshtokenhash FROM sessions")).Length);
+        foreach (var (column, expected) in new[] { ("createdat", now), ("lastusedat", now), ("expiresat", tokens.RefreshTokenExpiresAt) })
+        {
+            var stored = Assert.IsType<DateTime>(await host.ScalarAsync($"SELECT {column} FROM sessions"));
+            Assert.Equal(DateTimeKind.Utc, stored.Kind);
+            Assert.Equal(expected, stored);
+        }
+
+        using var list = await SendAsync(client, HttpMethod.Get, "/auth/sessions", tokens.AccessToken);
+        var session = Assert.Single(await ReadAsync<AuthSessionDto[]>(list));
+        Assert.Equal(DateTimeKind.Utc, session.CreatedAt.Kind);
+        Assert.Equal((now, now, tokens.RefreshTokenExpiresAt), (session.CreatedAt, session.LastUsedAt, session.ExpiresAt));
+
+        var invalidHash = await Assert.ThrowsAsync<PostgresException>(() =>
+            host.ExecuteAsync("UPDATE sessions SET refreshtokenhash = @hash", new NpgsqlParameter("@hash", new byte[31])));
+        Assert.Equal(PostgresErrorCodes.CheckViolation, invalidHash.SqlState);
+        Assert.Equal("ck_sessions_refreshtokenhash", invalidHash.ConstraintName);
+
+        host.Clock.Advance(TimeSpan.FromMinutes(5));
+        using var logout = await PostRefreshTokenAsync(client, "/auth/logout", tokens.RefreshToken);
+        Assert.Equal(HttpStatusCode.NoContent, logout.StatusCode);
+        Assert.Equal(now.AddMinutes(5), Assert.IsType<DateTime>(await host.ScalarAsync("SELECT revokedat FROM sessions")));
+    }
+
+    [Theory]
+    [InlineData("demo\0usuario", "Integration test")]
+    [InlineData(AuthTestHost.Username, "Integration\0test")]
+    public async Task Login_NullCharacterInUsernameOrDeviceNameReturnsValidationProblem(string username, string deviceName)
+    {
+        await using var host = await AuthTestHost.CreateAsync();
+        using var client = host.CreateClient();
+
+        using var response = await SendAsync(client, HttpMethod.Post, "/auth/login",
+            body: new { username, password = AuthTestHost.Password, client = "desktop", deviceName });
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "validation_failed");
+        Assert.Equal(0L, await host.ScalarAsync("SELECT COUNT(*) FROM sessions"));
+        Assert.Equal(0L, await host.ScalarAsync("SELECT COUNT(*) FROM loginlockouts"));
     }
 
     private const string ReplacementPassword = "contraseña completamente distinta";

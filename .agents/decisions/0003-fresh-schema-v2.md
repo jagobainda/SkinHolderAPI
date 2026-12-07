@@ -3,7 +3,9 @@
 ## Status
 
 Accepted, 2026-12-07 (decided by the owner). Supersedes
-[0002](0002-gamerpay-historical-market.md).
+[0002](0002-gamerpay-historical-market.md). Database engine and collation
+superseded by [0004](0004-postgresql.md), 2026-12-07.
+The baseline script `create_db_mysql.sql` was retired with [0004](0004-postgresql.md).
 
 ## Context
 

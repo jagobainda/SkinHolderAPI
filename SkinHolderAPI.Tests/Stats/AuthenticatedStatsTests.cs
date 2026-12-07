@@ -1,4 +1,4 @@
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.DTOs.Stats;
 using SkinHolderAPI.Tests.Auth;
 using SkinHolderAPI.Tests.Portfolio;
@@ -19,24 +19,23 @@ public class AuthenticatedStatsTests
         var userId = await host.UserIdAsync(AuthTestHost.Username);
         var otherUserId = await host.UserIdAsync(otherUser);
         using var first = await host.LoginAsync(AuthTestHost.Username);
-        var firstId = (await host.ScalarAsync("SELECT publicid FROM sessions WHERE userid = @id", new MySqlParameter("@id", userId)))?.ToString();
-        Assert.NotNull(firstId);
+        var firstId = Assert.IsType<Guid>(await host.ScalarAsync("SELECT publicid FROM sessions WHERE userid = @id", new NpgsqlParameter("@id", userId)));
         using var client = await host.LoginAsync(AuthTestHost.Username);
-        var currentId = await host.ScalarAsync("SELECT MAX(sessionid) FROM sessions WHERE userid = @id", new MySqlParameter("@id", userId));
+        var currentId = await host.ScalarAsync("SELECT MAX(sessionid) FROM sessions WHERE userid = @id", new NpgsqlParameter("@id", userId));
         Assert.NotNull(currentId);
         using var mobile = await host.LoginAsync(AuthTestHost.Username);
         using var other = await host.LoginAsync(otherUser);
         await host.ExecuteAsync("""
-            UPDATE sessions SET createdat = '2026-08-31 21:59:59', lastusedat = '2026-09-01 05:00:00', devicename = 'Equipo de prueba'
+            UPDATE sessions SET createdat = '2026-08-31 21:59:59Z', lastusedat = '2026-09-01 05:00:00Z', devicename = 'Equipo de prueba'
             WHERE publicid = @first;
-            UPDATE sessions SET createdat = '2026-08-31 22:00:00', lastusedat = '2026-09-01 04:00:00', devicename = 'Equipo de prueba'
+            UPDATE sessions SET createdat = '2026-08-31 22:00:00Z', lastusedat = '2026-09-01 04:00:00Z', devicename = 'Equipo de prueba'
             WHERE sessionid = @current OR userid = @otherUserId;
-            UPDATE sessions SET createdat = '2026-08-31 23:00:00', lastusedat = '2026-08-31 23:00:00', client = 'android', devicename = NULL
+            UPDATE sessions SET createdat = '2026-08-31 23:00:00Z', lastusedat = '2026-08-31 23:00:00Z', client = 'android', devicename = NULL
             WHERE userid = @userId AND sessionid > @current;
             INSERT INTO registros (fechahora, totalsteam, totalcsfloat, totalbuff, userid)
             VALUES ('2026-09-01 00:00:00', 120, 100, 110, @userId), ('2026-09-01 00:00:00', 900, NULL, NULL, @otherUserId);
-            """, new MySqlParameter("@first", firstId), new MySqlParameter("@current", currentId),
-            new MySqlParameter("@userId", userId), new MySqlParameter("@otherUserId", otherUserId));
+            """, new NpgsqlParameter("@first", firstId), new NpgsqlParameter("@current", currentId),
+            new NpgsqlParameter("@userId", userId), new NpgsqlParameter("@otherUserId", otherUserId));
 
         using var revoke = await client.DeleteAsync($"/auth/sessions/{firstId}", cancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
@@ -65,7 +64,7 @@ public class AuthenticatedStatsTests
         Assert.Equal(2, Assert.Single(filtered.Sessions.Months).Count);
         Assert.All(filtered.Sessions.ByClient, group => Assert.Equal(1, group.Count));
 
-        var foreignSnapshotId = await host.ScalarAsync("SELECT registroid FROM registros WHERE userid = @id", new MySqlParameter("@id", otherUserId));
+        var foreignSnapshotId = await host.ScalarAsync("SELECT registroid FROM registros WHERE userid = @id", new NpgsqlParameter("@id", otherUserId));
         using var inaccessible = await client.DeleteAsync($"/Registros/{foreignSnapshotId}", cancellationToken);
         Assert.Equal(HttpStatusCode.NotFound, inaccessible.StatusCode);
     }
@@ -83,7 +82,7 @@ public class AuthenticatedStatsTests
             ('2026-08-01 12:00:00', 100, 80, 90, @userId),
             ('2026-08-25 12:00:00', 120, 100, 110, @userId),
             ('2026-09-01 12:00:00', 150, 120, NULL, @userId);
-            """, new MySqlParameter("@userId", userId));
+            """, new NpgsqlParameter("@userId", userId));
         var latestId = await host.ScalarAsync("SELECT MAX(registroid) FROM registros");
 
         var summary = await client.GetFromJsonAsync<JsonElement>("/stats/summary", cancellationToken);
@@ -149,7 +148,7 @@ public class AuthenticatedStatsTests
             VALUES (1, @userId, '2026-08-01 12:00:00', 50), (2, @userId, '2026-09-01 12:00:00', 91);
             INSERT INTO itemprecio (registroid, itemid, cantidad, preciomediocompra, preciobuff) VALUES
             (1, 1, 2, 3.50, 20), (1, 2, 1, NULL, 10), (2, 1, 3, 4.10, 25), (2, 2, 2, NULL, 8);
-            """, new MySqlParameter("@userId", userId));
+            """, new NpgsqlParameter("@userId", userId));
 
         var summary = Assert.IsType<StatsSummaryDto>(await client.GetFromJsonAsync<StatsSummaryDto>("/stats/summary?market=buff", cancellationToken));
         Assert.True(summary.ProfitLossIsApproximation);
@@ -174,7 +173,7 @@ public class AuthenticatedStatsTests
         await host.ExecuteAsync("""
             UPDATE useritems SET cantidad = 100, preciomediocompra = 99 WHERE userid = @userId AND itemid = 1;
             DELETE FROM useritems WHERE userid = @userId AND itemid = 2;
-            """, new MySqlParameter("@userId", userId));
+            """, new NpgsqlParameter("@userId", userId));
 
         var after = Assert.IsType<EvolutionDto>(await client.GetFromJsonAsync<EvolutionDto>("/stats/evolution", cancellationToken));
         Assert.True(after.IsApproximation);
@@ -220,8 +219,8 @@ public class AuthenticatedStatsTests
             INSERT INTO registros (registroid, userid, fechahora, totalsteam) VALUES
             (1, @ownerId, '2026-08-01 12:00:00', 30), (2, @ownerId, '2026-09-01 12:00:00', 40), (3, @otherId, '2026-09-01 12:00:00', NULL);
             INSERT INTO itemprecio (registroid, itemid, cantidad, preciomediocompra, preciosteam) VALUES (1, 1, 3, 2, 10), (2, 1, 4, 2, 10);
-            """, new MySqlParameter("@ownerId", await host.UserIdAsync(AuthTestHost.Username)),
-            new MySqlParameter("@otherId", await host.UserIdAsync(otherUser)));
+            """, new NpgsqlParameter("@ownerId", await host.UserIdAsync(AuthTestHost.Username)),
+            new NpgsqlParameter("@otherId", await host.UserIdAsync(otherUser)));
 
         foreach (var path in new[] { "/stats/registros/2", "/stats/attribution?registroId=2", "/stats/attribution?registroId=3&compareTo=1" })
         {

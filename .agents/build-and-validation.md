@@ -19,7 +19,7 @@ dotnet list SkinHolderAPI.sln package --vulnerable --include-transitive --format
 
 - Formatting is a separate gate. To fix it, run `dotnet format SkinHolderAPI.sln`
   and verify again. CI runs it on Windows because `.editorconfig` requires CRLF.
-- Set `SKINHOLDER_TEST_MYSQL` to run the integration tests
+- Set `SKINHOLDER_TEST_POSTGRES` to run the integration tests
   ([testing.md](testing.md)); otherwise they are skipped.
 - The vulnerability command only produces a report. CI parses its JSON and fails
   if any top-level or transitive package has vulnerability entries; inspect it.
