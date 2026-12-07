@@ -1,11 +1,16 @@
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using MySql.Data.MySqlClient;
+using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.DTOs.Auth;
+using SkinHolderAPI.Models;
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using static SkinHolderAPI.Tests.Auth.AuthTestHost;
 
 namespace SkinHolderAPI.Tests.Auth;
 
@@ -21,10 +26,7 @@ public partial class AuthIntegrationTests
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.10");
         client.DefaultRequestHeaders.UserAgent.ParseAdd("AuthTest/1.0");
 
-        var wrapped = (string)(await host.ScalarAsync("SELECT passwordhash FROM users"))!;
-        Assert.Equal("w1$", wrapped[..3]);
         var initial = await LoginAsync(client);
-        Assert.Equal(84, ((string)(await host.ScalarAsync("SELECT passwordhash FROM users"))!).Length);
 
         var jwt = new JsonWebTokenHandler().ReadJsonWebToken(initial.AccessToken);
         Assert.Equal("HS256", jwt.Alg);
@@ -107,15 +109,21 @@ public partial class AuthIntegrationTests
     }
 
     [Fact]
-    public async Task Login_ConcurrentLoginsSucceedWhileUpgradingWrappedPassword()
+    public async Task Login_ConcurrentLoginsSucceedWhileUpgradingPasswordIterations()
     {
         await using var host = await AuthTestHost.CreateAsync();
+        var user = new User { Username = AuthTestHost.Username };
+        var oldHasher = new PasswordHasher<User>(Options.Create(new PasswordHasherOptions { IterationCount = 100_000 }));
+        var oldHash = oldHasher.HashPassword(user, AuthTestHost.Password);
+        await host.ExecuteAsync("UPDATE users SET passwordhash = @hash WHERE username = @username",
+            new MySqlParameter("@hash", oldHash), new MySqlParameter("@username", user.Username));
         using var client = host.CreateClient();
 
         var tokens = await Task.WhenAll(LoginAsync(client), LoginAsync(client));
 
         Assert.NotEqual(tokens[0].SessionId, tokens[1].SessionId);
-        Assert.Equal(84, ((string)(await host.ScalarAsync("SELECT passwordhash FROM users"))!).Length);
+        user.Passwordhash = Assert.IsType<string>(await host.ScalarAsync("SELECT passwordhash FROM users"));
+        Assert.Equal(PasswordVerificationResult.Success, new PasswordLogic().Verify(user, AuthTestHost.Password));
     }
 
     [Fact]
@@ -347,27 +355,23 @@ public partial class AuthIntegrationTests
     public async Task RegressionSmoke_LegacyRoutesReturn404AndExistingEndpointsWorkWithJwt()
     {
         await using var host = await AuthTestHost.CreateAsync(useKestrel: true);
-        await host.ExecuteAsync("INSERT INTO items (nombre, hashnamesteam, gamerpaynombre) VALUES ('AK-47 | Redline (Field-Tested)', 'AK-47 | Redline (Field-Tested)', 'AK-47 | Redline (Field-Tested)')");
-        using var client = host.CreateClient();
-        var session = await LoginAsync(client);
+        using var client = await host.LoginAsync(AuthTestHost.Username);
 
-        using var validate = await SendAsync(client, HttpMethod.Get, "/Auth/validate", session.AccessToken);
+        using var validate = await SendAsync(client, HttpMethod.Get, "/Auth/validate");
         Assert.Equal(HttpStatusCode.NotFound, validate.StatusCode);
-        using var requestAccess = await SendAsync(client, HttpMethod.Post, "/Auth/requestAccess", session.AccessToken, "demo@example.com");
+        using var requestAccess = await SendAsync(client, HttpMethod.Post, "/Auth/requestAccess", body: "demo@example.com");
         Assert.Equal(HttpStatusCode.NotFound, requestAccess.StatusCode);
-        using var varianceStats = await SendAsync(client, HttpMethod.Get, "/Registros/GetVarianceStats", session.AccessToken);
-        Assert.Equal(HttpStatusCode.NotFound, varianceStats.StatusCode);
-        using var external = await SendAsync(client, HttpMethod.Get, "/External/GetSteamPrices", session.AccessToken);
+        using var varianceStats = await SendAsync(client, HttpMethod.Get, "/Registros/GetVarianceStats");
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, varianceStats.StatusCode);
+        using var external = await SendAsync(client, HttpMethod.Get, "/External/GetSteamPrices");
         Assert.Equal(HttpStatusCode.NotFound, external.StatusCode);
+        using var csFloatPrices = await SendAsync(client, HttpMethod.Post, "/ApiQuery/GetCSFloatPrices", body: new[] { "Chroma Case" });
+        Assert.Equal(HttpStatusCode.NotFound, csFloatPrices.StatusCode);
+        using var itemPrecio = await SendAsync(client, HttpMethod.Post, "/ItemPrecio", body: Array.Empty<object>());
+        Assert.Equal(HttpStatusCode.NotFound, itemPrecio.StatusCode);
 
-        using var unauthorizedItems = await SendAsync(client, HttpMethod.Get, "/Items");
-        Assert.Equal(HttpStatusCode.Unauthorized, unauthorizedItems.StatusCode);
-        using var items = await SendAsync(client, HttpMethod.Get, "/Items", session.AccessToken);
-        var catalog = await ReadAsync<JsonElement>(items);
-        Assert.Equal(JsonValueKind.Array, catalog.ValueKind);
-        Assert.Single(catalog.EnumerateArray());
-
-        using var home = await SendAsync(client, HttpMethod.Get, "/");
+        using var anonymous = host.CreateClient();
+        using var home = await SendAsync(anonymous, HttpMethod.Get, "/");
         Assert.Equal(HttpStatusCode.OK, home.StatusCode);
     }
 
@@ -408,15 +412,6 @@ public partial class AuthIntegrationTests
             paths.GetProperty("/auth/login").GetProperty("post").GetProperty("responses").GetProperty("429").GetProperty("description").GetString());
     }
 
-    private static async Task<TokenResponse> LoginAsync(HttpClient client, string password = AuthTestHost.Password, string username = AuthTestHost.Username)
-    {
-        using var response = await AttemptLoginAsync(client, username, password);
-        return await ReadAsync<TokenResponse>(response);
-    }
-
-    private static Task<HttpResponseMessage> AttemptLoginAsync(HttpClient client, string username, string password) =>
-        SendAsync(client, HttpMethod.Post, "/auth/login", body: new { username, password, client = "desktop", deviceName = "Integration test" });
-
     private static Task<HttpResponseMessage> PostRefreshTokenAsync(HttpClient client, string path, string refreshToken) =>
         SendAsync(client, HttpMethod.Post, path, body: new { refreshToken });
 
@@ -434,13 +429,6 @@ public partial class AuthIntegrationTests
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(CancellationToken);
         Assert.Equal(code, body.GetProperty("code").GetString());
-    }
-
-    private static async Task<T> ReadAsync<T>(HttpResponseMessage response)
-    {
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var result = await response.Content.ReadFromJsonAsync<T>(CancellationToken);
-        return Assert.IsType<T>(result);
     }
 
     private static async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path,

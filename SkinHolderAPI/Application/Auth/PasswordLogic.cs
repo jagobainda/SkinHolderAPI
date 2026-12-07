@@ -2,13 +2,11 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
 using SkinHolderAPI.Models;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace SkinHolderAPI.Application.Auth;
 
 public class PasswordLogic
 {
-    private const string WrappedPrefix = "w1$";
     private readonly PasswordHasher<User> _hasher = new(Options.Create(new PasswordHasherOptions
     {
         CompatibilityMode = PasswordHasherCompatibilityMode.IdentityV3,
@@ -23,43 +21,26 @@ public class PasswordLogic
 
     public PasswordVerificationResult Verify(User? user, string password)
     {
-        if (user is null)
+        if (user is not null)
         {
-            _hasher.VerifyHashedPassword(_dummyUser, _dummyHash, password);
-            return PasswordVerificationResult.Failed;
+            try
+            {
+                var result = _hasher.VerifyHashedPassword(user, user.Passwordhash, password);
+                if (result != PasswordVerificationResult.Failed || user.Passwordhash.Length == _dummyHash.Length)
+                    return result;
+            }
+            catch (FormatException)
+            {
+                return VerifyDummy(password);
+            }
         }
 
-        var storedHash = user.Passwordhash;
-        if (IsLegacy(storedHash))
-        {
-            var candidate = LegacyHash(password);
-            return CryptographicOperations.FixedTimeEquals(candidate, Convert.FromHexString(storedHash))
-                ? PasswordVerificationResult.SuccessRehashNeeded
-                : PasswordVerificationResult.Failed;
-        }
-
-        try
-        {
-            if (!storedHash.StartsWith(WrappedPrefix, StringComparison.Ordinal))
-                return _hasher.VerifyHashedPassword(user, storedHash, password);
-
-            var legacyHash = Convert.ToHexString(LegacyHash(password));
-            return _hasher.VerifyHashedPassword(user, storedHash[WrappedPrefix.Length..], legacyHash) ==
-                PasswordVerificationResult.Failed
-                ? PasswordVerificationResult.Failed
-                : PasswordVerificationResult.SuccessRehashNeeded;
-        }
-        catch (FormatException)
-        {
-            return PasswordVerificationResult.Failed;
-        }
+        return VerifyDummy(password);
     }
 
-    public string? WrapLegacy(User user) =>
-        IsLegacy(user.Passwordhash) ? WrappedPrefix + Hash(user, user.Passwordhash) : null;
-
-    private static bool IsLegacy(string hash) =>
-        hash.Length == 128 && hash.All(c => c is >= '0' and <= '9' or >= 'A' and <= 'F');
-
-    private static byte[] LegacyHash(string password) => SHA512.HashData(Encoding.UTF8.GetBytes(password));
+    private PasswordVerificationResult VerifyDummy(string password)
+    {
+        _hasher.VerifyHashedPassword(_dummyUser, _dummyHash, password);
+        return PasswordVerificationResult.Failed;
+    }
 }

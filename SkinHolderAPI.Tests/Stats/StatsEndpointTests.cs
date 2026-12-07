@@ -46,6 +46,8 @@ public class StatsEndpointTests
 
     [Theory]
     [InlineData("stats/summary?market=unknown")]
+    [InlineData("stats/summary?market=gamerpay")]
+    [InlineData("stats/registros/100?market=gamerpay")]
     [InlineData("stats/summary?market=")]
     [InlineData("stats/summary?from=2026-02-29")]
     [InlineData("stats/summary?from=2026-01-01T00:00:00")]
@@ -79,6 +81,7 @@ public class StatsEndpointTests
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
         Assert.True(body.TryGetProperty("errors", out _));
+        Assert.Equal("validation_failed", body.GetProperty("code").GetString());
     }
 
     [Theory]
@@ -92,20 +95,26 @@ public class StatsEndpointTests
         using var client = application.GetTestClient();
         client.DefaultRequestHeaders.Add("X-Stats-Test-User", user);
 
-        using var response = await client.GetAsync(url, TestContext.Current.CancellationToken);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var response = await client.GetAsync(url, cancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
+        Assert.Equal("registro_not_found", body.GetProperty("code").GetString());
     }
 
-    [Fact]
-    public async Task Summary_UsesSubAndInclusiveMadridDateAndSelectedMarket()
+    [Theory]
+    [InlineData("steam", 100)]
+    [InlineData("buff", 80)]
+    public async Task Summary_UsesSubAndInclusiveMadridDateAndSelectedMarket(string market, int expected)
     {
         await using var application = await CreateApplicationAsync(TestContext.Current.CancellationToken);
         using var client = application.GetTestClient();
         client.DefaultRequestHeaders.Add("X-Stats-Test-User", "42");
         var cancellationToken = TestContext.Current.CancellationToken;
 
-        var today = await client.GetFromJsonAsync<JsonElement>("stats/summary?from=2026-06-05&to=2026-06-05&market=steam", cancellationToken);
+        var today = await client.GetFromJsonAsync<JsonElement>($"stats/summary?from=2026-06-05&to=2026-06-05&market={market}", cancellationToken);
         var afterSnapshot = await client.GetFromJsonAsync<JsonElement>("stats/summary?from=2026-06-06&to=2026-06-30", cancellationToken);
         var throughLeapYear = await client.GetFromJsonAsync<JsonElement>("stats/summary?from=2020-02-29&to=2025-02-28", cancellationToken);
         using var minimumDate = await client.GetAsync("stats/activity?from=1900-01-01&to=1900-01-02", cancellationToken);
@@ -113,7 +122,7 @@ public class StatsEndpointTests
         Assert.Equal(1, today.GetProperty("registroCount").GetInt32());
         Assert.Equal("2026-06-05T23:59:00+02:00", today.GetProperty("lastRegistro").GetProperty("date").GetString());
         var markets = today.GetProperty("markets");
-        Assert.Equal(100m, markets.GetProperty("steam").GetProperty("value").GetDecimal());
+        Assert.Equal(expected, markets.GetProperty(market).GetProperty("value").GetDecimal());
         Assert.Single(markets.EnumerateObject());
         Assert.Equal(0, afterSnapshot.GetProperty("registroCount").GetInt32());
         Assert.Equal(JsonValueKind.Null, afterSnapshot.GetProperty("lastRegistro").ValueKind);
@@ -139,6 +148,7 @@ public class StatsEndpointTests
         Assert.Equal("application/problem+json", overLimit.Content.Headers.ContentType?.MediaType);
         var problem = await overLimit.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: cancellationToken);
         Assert.True(problem.GetProperty("errors").TryGetProperty("To", out _));
+        Assert.Equal("validation_failed", problem.GetProperty("code").GetString());
     }
 
     [Fact]
@@ -158,6 +168,7 @@ public class StatsEndpointTests
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, StatsTestAuthentication>("test", _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddOptions<MarketFees>().BindConfiguration(nameof(MarketFees)).Validate(fees => fees.IsValid()).ValidateOnStart();
+        builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IStatsDataService, StatsDataStub>();
         builder.Services.AddScoped<IStatsLogic, StatsLogic>();
 
@@ -184,10 +195,13 @@ public class StatsEndpointTests
 
     private sealed class StatsDataStub : IStatsDataService
     {
-        private static readonly RegistroRow Snapshot = new(100, new DateTime(2026, 6, 5, 23, 59, 0), new MarketAmounts(100, 0, 0));
+        private static readonly RegistroRow Snapshot = new(100, new DateTime(2026, 6, 5, 23, 59, 0), new MarketAmounts(100, null, 80));
 
         public Task<List<RegistroRow>> GetRegistrosAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
             Task.FromResult(Find(userId, bounds) is { } row ? new List<RegistroRow> { row } : []);
+
+        public Task<List<RegistroRow>> GetEvolutionRowsAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
+            GetRegistrosAsync(userId, bounds, cancellationToken);
 
         public Task<List<SessionActivityRow>> GetSessionActivityAsync(int userId, (DateOnly? From, DateOnly? To) bounds,
             CancellationToken cancellationToken) => Task.FromResult<List<SessionActivityRow>>([]);
@@ -216,8 +230,8 @@ public class StatsEndpointTests
         public Task<List<HoldingRow>> GetHoldingsAsync(int userId, int? itemId, CancellationToken cancellationToken) =>
             Task.FromResult<List<HoldingRow>>([]);
 
-        public Task<HoldingsTotals> GetHoldingsTotalsAsync(int userId, CancellationToken cancellationToken) =>
-            Task.FromResult(new HoldingsTotals(0, 0, 0));
+        public Task<decimal?> GetCurrentInvestedAsync(int userId, CancellationToken cancellationToken) =>
+            Task.FromResult<decimal?>(null);
 
         public Task<List<PriceRow>> GetPricesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, long[]? registroIds, int[]? itemIds, CancellationToken cancellationToken) =>
             Task.FromResult<List<PriceRow>>([]);

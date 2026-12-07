@@ -82,7 +82,6 @@ public class RateLimitPoliciesTests
     [InlineData("RateLimiting:Refresh:PermitLimit", "0")]
     [InlineData("RateLimiting:Sensitive:WindowSeconds", "0")]
     [InlineData("RateLimiting:Sessions:PermitLimit", "0")]
-    [InlineData("RateLimiting:External:PermitLimit", "0")]
     [InlineData("RateLimiting:LoginConcurrency:PermitLimit", "0")]
     [InlineData("RateLimiting:LoginConcurrency:QueueLimit", "-1")]
     public void Configure_RejectsInvalidRateLimitSettings(string key, string value)
@@ -116,7 +115,7 @@ public class RateLimitPoliciesTests
             ["RateLimiting:LoginConcurrency:PermitLimit"] = "1",
             ["RateLimiting:LoginConcurrency:QueueLimit"] = "1"
         };
-        foreach (var policy in new[] { "Global", "Login", "Refresh", "Sensitive", "Sessions", "External" })
+        foreach (var policy in new[] { "Global", "Login", "Refresh", "Sensitive", "Sessions" })
         {
             var limit = policy switch
             {

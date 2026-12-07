@@ -29,14 +29,15 @@ public partial class StatsLogic(IStatsDataService statsDataService, IOptions<Mar
     public async Task<StatsSummaryDto> GetSummaryAsync(int userId, StatsQuery query, CancellationToken cancellationToken)
     {
         var rows = await statsDataService.GetRegistrosAsync(userId, query.GetBounds(), cancellationToken);
-        var holdings = await statsDataService.GetHoldingsTotalsAsync(userId, cancellationToken);
+        var holdings = await statsDataService.GetHoldingsAsync(userId, null, cancellationToken);
         var latest = rows.LastOrDefault();
+        var prices = await GetLatestPricesAsync(userId, latest, null, cancellationToken);
         var markets = StatsMarkets.Select(query.Market);
         var values = StatsMarkets.Map(markets, market =>
         {
             var value = latest?.Totals.Price(market);
             var maximum = rows.Max(row => row.Totals.Price(market));
-            return new PortfolioMarketDto(value, StatsSeries.Change(value, holdings.Invested), StatsSeries.Change(value, maximum));
+            return new PortfolioMarketDto(value, StatsHoldings.ProfitLoss(holdings, prices, market), StatsSeries.Change(value, maximum));
         });
 
         var best = values.Values.Max(market => market.Value);
@@ -44,18 +45,18 @@ public partial class StatsLogic(IStatsDataService statsDataService, IOptions<Mar
         var changes = StatsSeries.Baselines(rows).ToDictionary(
             entry => entry.Key, entry => latest == null || entry.Value == null ? null : new PortfolioChangeDto(StatsSeries.MarketChanges(latest, entry.Value, markets)));
 
-        return new StatsSummaryDto(holdings.Invested, true, holdings.DistinctItems, holdings.Units, rows.Count,
-            latest?.Point(), bestMarkets, values, changes);
+        return new StatsSummaryDto(StatsHoldings.SumAvailable(holdings.Select(row => row.Invested)), true, holdings.Count,
+            holdings.Sum(row => (long)row.Quantity), rows.Count, latest?.Point(), bestMarkets, values, changes);
     }
 
     public async Task<EvolutionDto> GetEvolutionAsync(int userId, StatsQuery query, CancellationToken cancellationToken)
     {
-        var rows = await statsDataService.GetRegistrosAsync(userId, query.GetBounds(), cancellationToken);
-        var holdings = await statsDataService.GetHoldingsTotalsAsync(userId, cancellationToken);
+        var rows = await statsDataService.GetEvolutionRowsAsync(userId, query.GetBounds(), cancellationToken);
+        var currentInvested = await statsDataService.GetCurrentInvestedAsync(userId, cancellationToken);
         var markets = StatsMarkets.Select(query.Market);
-        var points = rows.Select(row => new EvolutionPointDto(row.Point(), StatsMarkets.Map(markets, row.Totals.Price))).ToArray();
+        var points = rows.Select(row => new EvolutionPointDto(row.Point(), StatsMarkets.Map(markets, row.Totals.Price), row.Invested)).ToArray();
 
-        return new EvolutionDto(points, holdings.Invested, true);
+        return new EvolutionDto(points, currentInvested, true);
     }
 
     public async Task<AttributionDto?> GetAttributionAsync(int userId, long registroId, long? compareTo, string market, CancellationToken cancellationToken)
@@ -70,13 +71,12 @@ public partial class StatsLogic(IStatsDataService statsDataService, IOptions<Mar
 
         var markets = StatsMarkets.Select(market);
         if (baseline == null)
-            return StatsComparisons.Attribution(registro, null, new Dictionary<int, PriceRow>(), new Dictionary<int, PriceRow>(), new Dictionary<int, long>(), markets);
+            return StatsComparisons.Attribution(registro, null, new Dictionary<int, PriceRow>(), new Dictionary<int, PriceRow>(), markets);
 
         var prices = await statsDataService.GetPricesAsync(userId, default, [registro.Id, baseline.Id], null, cancellationToken);
-        var quantities = await GetQuantitiesAsync(userId, cancellationToken);
         var byRegistro = prices.ToLookup(row => row.RegistroId);
         return StatsComparisons.Attribution(registro, baseline, StatsHoldings.PricesByItem(byRegistro[registro.Id]),
-            StatsHoldings.PricesByItem(byRegistro[baseline.Id]), quantities, markets);
+            StatsHoldings.PricesByItem(byRegistro[baseline.Id]), markets);
     }
 
     public async Task<ActivityDto> GetActivityAsync(int userId, StatsDateQuery query, CancellationToken cancellationToken)
@@ -107,22 +107,13 @@ public partial class StatsLogic(IStatsDataService statsDataService, IOptions<Mar
         if (registro == null) return null;
 
         var prices = await GetLatestPricesAsync(userId, registro, null, cancellationToken);
-        var quantities = await GetQuantitiesAsync(userId, cancellationToken);
         var markets = StatsMarkets.Select(market);
-        var items = prices.Values.OrderBy(row => row.ItemId).Select(row =>
-        {
-            var quantity = quantities.GetValueOrDefault(row.ItemId);
-            return new RegistroStatsItemDto(row.ItemId, row.Name, quantity, StatsMarkets.Map(markets, key => StatsHoldings.PricedHolding(row, quantity, key)));
-        }).ToArray();
+        var items = prices.Values.OrderBy(row => row.ItemId)
+            .Select(row => new RegistroStatsItemDto(row.ItemId, row.Name, row.Quantity,
+                StatsMarkets.Map(markets, key => StatsHoldings.PricedHolding(row, key)))).ToArray();
 
-        return new RegistroDetailDto(registro.Point(), StatsMarkets.Map(markets, registro.Totals.Price), true, items);
+        return new RegistroDetailDto(registro.Point(), StatsMarkets.Map(markets, registro.Totals.Price), false, items);
     }
-
-    private async Task<HoldingPosition[]> GetPositionsAsync(int userId, CancellationToken cancellationToken) =>
-        StatsHoldings.Positions(await statsDataService.GetHoldingsAsync(userId, null, cancellationToken));
-
-    private async Task<Dictionary<int, long>> GetQuantitiesAsync(int userId, CancellationToken cancellationToken) =>
-        (await GetPositionsAsync(userId, cancellationToken)).ToDictionary(row => row.ItemId, row => row.Quantity);
 
     private async Task<Dictionary<int, PriceRow>> GetLatestPricesAsync(int userId, RegistroRow? registro, int[]? itemIds,
         CancellationToken cancellationToken) =>

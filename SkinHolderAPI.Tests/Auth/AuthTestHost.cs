@@ -7,9 +7,11 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using MySql.Data.MySqlClient;
 using SkinHolderAPI.Application.Auth;
+using SkinHolderAPI.DTOs.Auth;
+using SkinHolderAPI.Models;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace SkinHolderAPI.Tests.Auth;
 
@@ -18,6 +20,7 @@ internal sealed class AuthTestHost : IAsyncDisposable
     public const string Username = "demo.usuario";
     public const string Password = "una contraseña de prueba";
 
+    private static readonly PasswordLogic Passwords = new();
     private readonly string _serverConnection;
     private readonly string _database = $"sh_auth_test_{Guid.NewGuid():N}";
     private readonly string _logDatabase = $"sh_log_test_{Guid.NewGuid():N}";
@@ -27,9 +30,9 @@ internal sealed class AuthTestHost : IAsyncDisposable
         bool useKestrel, Func<HttpMessageHandler>? turnstileHandler)
     {
         _serverConnection = settings.ConnectionString;
-        var connectionString = WithDatabase(_database);
+        ConnectionString = WithDatabase(_database);
         var logConnectionString = WithDatabase(_logDatabase);
-        overrides["ConnectionStrings:DefaultConnection"] = connectionString;
+        overrides["ConnectionStrings:DefaultConnection"] = ConnectionString;
         overrides["ConnectionStrings:LogConnection"] = logConnectionString;
         overrides["Jwt:SigningKey"] = Convert.ToBase64String(SigningKey.Key);
         overrides["Logging:LogLevel:Default"] = "Warning";
@@ -37,11 +40,46 @@ internal sealed class AuthTestHost : IAsyncDisposable
         if (useKestrel) _factory.UseKestrel(options => options.Listen(IPAddress.Loopback, 0));
     }
 
+    public string ConnectionString { get; }
+
     public TestClock Clock { get; } = new();
 
     public SymmetricSecurityKey SigningKey { get; } = new(RandomNumberGenerator.GetBytes(64));
 
     public HttpClient CreateClient() => _factory.CreateClient();
+
+    public async Task<HttpClient> LoginAsync(string username)
+    {
+        var client = CreateClient();
+        try
+        {
+            var tokens = await LoginAsync(client, username: username);
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+            return client;
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    public static async Task<TokenResponse> LoginAsync(HttpClient client, string password = Password, string username = Username)
+    {
+        using var response = await AttemptLoginAsync(client, username, password);
+        return await ReadAsync<TokenResponse>(response);
+    }
+
+    public static Task<HttpResponseMessage> AttemptLoginAsync(HttpClient client, string username, string password) =>
+        client.PostAsJsonAsync("/auth/login", new { username, password, client = "desktop", deviceName = "Integration test" },
+            TestContext.Current.CancellationToken);
+
+    public static async Task<T> ReadAsync<T>(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<T>(TestContext.Current.CancellationToken);
+        return Assert.IsType<T>(result);
+    }
 
     public static async Task<AuthTestHost> CreateAsync(Dictionary<string, string?>? overrides = null, string environment = "Testing",
         bool useKestrel = false, Func<HttpMessageHandler>? turnstileHandler = null)
@@ -49,7 +87,7 @@ internal sealed class AuthTestHost : IAsyncDisposable
         var connectionString = Environment.GetEnvironmentVariable("SKINHOLDER_TEST_MYSQL");
         if (string.IsNullOrWhiteSpace(connectionString)) Assert.Skip("SKINHOLDER_TEST_MYSQL no está configurada.");
 
-        var settings = new MySqlConnectionStringBuilder(connectionString) { Pooling = false };
+        var settings = new MySqlConnectionStringBuilder(connectionString) { SslMode = MySqlSslMode.Disabled };
         if (settings.Server is not ("127.0.0.1" or "::1" or "localhost") || !string.IsNullOrEmpty(settings.Database))
             throw new InvalidOperationException("SKINHOLDER_TEST_MYSQL debe apuntar a MySQL en loopback sin indicar base de datos.");
 
@@ -67,21 +105,26 @@ internal sealed class AuthTestHost : IAsyncDisposable
     }
 
     public Task<object?> ScalarAsync(string sql, params MySqlParameter[] parameters) =>
-        WithCommandAsync(sql, (command, cancellationToken) => command.ExecuteScalarAsync(cancellationToken), parameters);
+        WithCommandAsync(_database, sql, (command, cancellationToken) => command.ExecuteScalarAsync(cancellationToken), parameters);
+
+    public Task<object?> LogScalarAsync(string sql, params MySqlParameter[] parameters) =>
+        WithCommandAsync(_logDatabase, sql, (command, cancellationToken) => command.ExecuteScalarAsync(cancellationToken), parameters);
 
     public Task ExecuteAsync(string sql, params MySqlParameter[] parameters) =>
-        WithCommandAsync(sql, (command, cancellationToken) => command.ExecuteNonQueryAsync(cancellationToken), parameters);
+        WithCommandAsync(_database, sql, (command, cancellationToken) => command.ExecuteNonQueryAsync(cancellationToken), parameters);
 
-    public Task AddUserAsync(string username) => WithCommandAsync(
+    public Task AddUserAsync(string username) => ExecuteAsync(
         "INSERT INTO users (username, passwordhash, createdat) VALUES (@username, @hash, '2025-01-14 16:30:00');",
-        (command, cancellationToken) => command.ExecuteNonQueryAsync(cancellationToken),
-        [new MySqlParameter("@username", username), new MySqlParameter("@hash", Convert.ToHexString(SHA512.HashData(Encoding.UTF8.GetBytes(Password))))]);
+        new MySqlParameter("@username", username), new MySqlParameter("@hash", Passwords.Hash(new User { Username = username }, Password)));
 
-    private async Task<T> WithCommandAsync<T>(string sql, Func<MySqlCommand, CancellationToken, Task<T>> execute,
+    public async Task<int> UserIdAsync(string username) => Assert.IsType<int>(
+        await ScalarAsync("SELECT userid FROM users WHERE username = @username", new MySqlParameter("@username", username)));
+
+    private async Task<T> WithCommandAsync<T>(string database, string sql, Func<MySqlCommand, CancellationToken, Task<T>> execute,
         MySqlParameter[] parameters)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
-        await using var connection = new MySqlConnection(WithDatabase(_database));
+        await using var connection = new MySqlConnection(WithDatabase(database));
         await connection.OpenAsync(cancellationToken);
         using var command = new MySqlCommand(sql, connection);
         command.Parameters.AddRange(parameters);
@@ -96,6 +139,8 @@ internal sealed class AuthTestHost : IAsyncDisposable
         }
         finally
         {
+            ClearPool(ConnectionString);
+            ClearPool(WithDatabase(_logDatabase));
             await using var connection = new MySqlConnection(_serverConnection);
             await connection.OpenAsync();
             using var command = new MySqlCommand($"DROP DATABASE IF EXISTS `{_database}`; DROP DATABASE IF EXISTS `{_logDatabase}`;", connection);
@@ -115,6 +160,12 @@ internal sealed class AuthTestHost : IAsyncDisposable
         await new MySqlScript(connection, sql).ExecuteAsync(cancellationToken);
 
         await AddUserAsync(Username);
+    }
+
+    private static void ClearPool(string connectionString)
+    {
+        using var connection = new MySqlConnection(connectionString);
+        MySqlConnection.ClearPool(connection);
     }
 
     private string WithDatabase(string database) =>

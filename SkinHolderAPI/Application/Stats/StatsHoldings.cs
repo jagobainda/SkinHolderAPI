@@ -3,43 +3,51 @@ using SkinHolderAPI.DTOs.Stats;
 
 namespace SkinHolderAPI.Application.Stats;
 
-public record HoldingPosition(int ItemId, string Name, long Quantity, decimal Invested)
-{
-    public decimal AveragePrice => Invested / Quantity;
-}
-
 public static class StatsHoldings
 {
-    public static HoldingPosition[] Positions(IEnumerable<HoldingRow> holdings) =>
-        holdings.GroupBy(row => row.ItemId).Select(group => new HoldingPosition(group.Key, group.First().Name,
-            group.Sum(row => (long)row.Quantity), group.Sum(row => row.Quantity * row.AveragePrice))).ToArray();
-
     public static Dictionary<int, PriceRow> PricesByItem(IEnumerable<PriceRow> prices) =>
-        prices.GroupBy(row => row.ItemId).ToDictionary(group => group.Key, group => group.MaxBy(row => row.Id)!);
+        prices.ToDictionary(row => row.ItemId);
 
     public static decimal? Price(this PriceRow? row, string market) => row?.Prices.Price(market);
 
-    public static PricedHoldingDto PricedHolding(PriceRow price, long quantity, string market)
+    public static decimal? Value(this PriceRow? row, string market) => row.Price(market) * row?.Quantity;
+
+    public static PricedHoldingDto PricedHolding(PriceRow row, string market) =>
+        new(row.Price(market), row.Value(market));
+
+    public static ChangeDto? ValueChange(PriceRow? current, PriceRow? baseline, string market) =>
+        StatsSeries.Change(current.Value(market), baseline.Value(market));
+
+    public static decimal? SumAvailable(IEnumerable<decimal?> values)
     {
-        var unitPrice = price.Price(market);
-        return new PricedHoldingDto(unitPrice, unitPrice * quantity);
+        var sum = default(decimal?);
+        foreach (var value in values.OfType<decimal>())
+            sum = sum.GetValueOrDefault() + value;
+
+        return sum;
     }
 
-    public static ChangeDto? ValueChange(PriceRow? current, PriceRow? baseline, long quantity, string market) =>
-        StatsSeries.Change(current.Price(market) * quantity, baseline.Price(market) * quantity);
+    public static ChangeDto? ProfitLoss(IEnumerable<HoldingRow> holdings, IReadOnlyDictionary<int, PriceRow> prices, string market)
+    {
+        var comparable = holdings.Select(row => (row.Invested, Value: prices.GetValueOrDefault(row.ItemId).Price(market) * row.Quantity))
+            .Where(row => row.Invested.HasValue && row.Value.HasValue).ToArray();
 
-    public static MarketMoversDto Movers(IEnumerable<HoldingPosition> holdings, IReadOnlyDictionary<int, PriceRow> current,
-        IReadOnlyDictionary<int, PriceRow> baseline, string market, int limit)
+        return comparable.Length == 0 ? null : StatsSeries.Change(comparable.Sum(row => row.Value), comparable.Sum(row => row.Invested));
+    }
+
+    public static MarketMoversDto Movers(IEnumerable<PriceRow> current, IReadOnlyDictionary<int, PriceRow> baseline, string market, int limit)
     {
         var risers = new List<MoverDto>();
         var fallers = new List<MoverDto>();
-        foreach (var holding in holdings)
+        foreach (var row in current)
         {
-            var change = ValueChange(current.GetValueOrDefault(holding.ItemId), baseline.GetValueOrDefault(holding.ItemId), holding.Quantity, market);
-            if (change == null || change.Absolute == 0) continue;
+            if (!baseline.TryGetValue(row.ItemId, out var prior) || row.Price(market) is not { } price ||
+                prior.Price(market) is not { } previousPrice || price == previousPrice) continue;
 
-            var mover = new MoverDto(holding.ItemId, holding.Name, holding.Quantity, change);
-            (change.Absolute > 0 ? risers : fallers).Add(mover);
+            var change = new ChangeDto(price * row.Quantity - previousPrice * prior.Quantity,
+                StatsSeries.Percent(price - previousPrice, previousPrice));
+            var mover = new MoverDto(row.ItemId, row.Name, row.Quantity, change);
+            (price > previousPrice ? risers : fallers).Add(mover);
         }
 
         return new MarketMoversDto(
@@ -47,11 +55,9 @@ public static class StatsHoldings
             fallers.OrderBy(row => row.Change.Percent).ThenBy(row => row.ItemId).Take(limit).ToArray());
     }
 
-    public static MarketCompositionDto Composition(IEnumerable<(HoldingPosition Holding, ItemCategoryDto Category)> items,
-        IReadOnlyDictionary<int, PriceRow> prices, string market)
+    public static MarketCompositionDto Composition(IEnumerable<(PriceRow Price, ItemCategoryDto Category)> items, string market)
     {
-        var rows = items.Select(item => (item.Holding, item.Category,
-            Value: prices.GetValueOrDefault(item.Holding.ItemId).Price(market) * item.Holding.Quantity)).ToArray();
+        var rows = items.Select(item => (item.Price, item.Category, Value: item.Price.Value(market))).ToArray();
 
         return new MarketCompositionDto(new Dictionary<string, IReadOnlyList<CompositionGroupDto>>
         {
@@ -64,16 +70,16 @@ public static class StatsHoldings
 
         CompositionGroupDto[] Group(Func<ItemCategoryDto, string> key) =>
             rows.GroupBy(row => key(row.Category)).Select(group => new CompositionGroupDto(group.Key, group.Count(),
-                group.Sum(row => row.Holding.Quantity), group.Any(row => row.Value.HasValue) ? group.Sum(row => row.Value) : null))
+                group.Sum(row => (long)row.Price.Quantity), SumAvailable(group.Select(row => row.Value))))
                 .OrderByDescending(group => group.Value).ThenBy(group => group.Group, StringComparer.Ordinal).ToArray();
     }
 
     public static ConcentrationDto Concentration(IEnumerable<decimal?> values)
     {
-        var ranked = values.OfType<decimal>().Where(value => value > 0).OrderDescending().ToArray();
-        if (ranked.Length == 0) return new ConcentrationDto(null, null, null, null, []);
-
+        var ranked = values.OfType<decimal>().OrderDescending().ToArray();
         var total = ranked.Sum();
+        if (total == 0) return new ConcentrationDto(null, null, null, null, []);
+
         var cumulative = 0m;
         var hhi = 0m;
         var pareto = new List<ParetoPointDto> { new(0, 0) };

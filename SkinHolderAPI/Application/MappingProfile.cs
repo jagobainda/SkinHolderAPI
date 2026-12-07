@@ -1,9 +1,8 @@
 using Mapster;
-using SkinHolderAPI.DTOs.ItemPrecio;
-using SkinHolderAPI.DTOs.Items;
 using SkinHolderAPI.DTOs.Registros;
 using SkinHolderAPI.DTOs.UserItemsDto;
 using SkinHolderAPI.Models;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Application;
 
@@ -11,25 +10,16 @@ public class MappingProfile : IRegister
 {
     public void Register(TypeAdapterConfig config)
     {
-        // Items
-        config.NewConfig<Item, ItemDto>()
-            .Map(dest => dest.ItemId, src => src.Itemid)
-            .Map(dest => dest.HashNameSteam, src => src.Hashnamesteam)
-            .Map(dest => dest.GamerPayNombre, src => src.Gamerpaynombre);
-
-        // UserItems
         config.NewConfig<Useritem, UserItemDto>()
-            .Map(dest => dest.ItemName, src => src.Item.Nombre)
-            .Map(dest => dest.SteamHashName, src => src.Item.Hashnamesteam)
-            .Map(dest => dest.GamerPayName, src => src.Item.Gamerpaynombre)
-            .Map(dest => dest.CSFloatMarketHashName, src => src.Item.Nombre);
-        config.NewConfig<UserItemDto, Useritem>()
-            .Map(dest => dest.Preciomediocompra, src => 0m);
+            .NameMatchingStrategy(NameMatchingStrategy.IgnoreCase)
+            .Map(dest => dest.MarketHashName, src => src.Item.Markethashname);
 
-        // Registros
-        config.NewConfig<Registro, RegistroDto>().TwoWays();
+        config.NewConfig<Registro, RegistroDto>()
+            .NameMatchingStrategy(NameMatchingStrategy.IgnoreCase)
+            .Map(dest => dest.FechaHora, src => SpainTime.ToOffset(src.Fechahora));
 
-        // ItemPrecio
-        config.NewConfig<Itemprecio, ItemPrecioDto>().TwoWays();
+        config.NewConfig<Itemprecio, RegistroPrecioDto>()
+            .NameMatchingStrategy(NameMatchingStrategy.IgnoreCase)
+            .Map(dest => dest.MarketHashName, src => src.Item.Markethashname);
     }
 }

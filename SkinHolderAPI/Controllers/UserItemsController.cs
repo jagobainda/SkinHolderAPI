@@ -11,58 +11,39 @@ namespace SkinHolderAPI.Controllers;
 [Authorize]
 public class UserItemsController(IUserItemsLogic userItemsLogic) : ControllerBase
 {
-    public readonly IUserItemsLogic _userItemsLogic = userItemsLogic;
-
-    /// <summary>Consulta las posiciones actuales del usuario.</summary>
     [HttpGet]
+    [EndpointSummary("Consulta las posiciones actuales del usuario.")]
     [ProducesResponseType<List<UserItemDto>>(StatusCodes.Status200OK)]
-    [ProducesResponseType<string>(StatusCodes.Status404NotFound)]
-    public async Task<IActionResult> Get()
-    {
-        var userId = User.GetUserId();
+    public async Task<ActionResult<List<UserItemDto>>> GetAsync(CancellationToken cancellationToken) =>
+        Ok(await userItemsLogic.GetUserItemsAsync(User.GetUserId(), cancellationToken));
 
-        var userItems = await _userItemsLogic.GetUserItemsAsync(userId);
-
-        if (userItems.Count == 0) return NotFound("No user items found.");
-
-        return Ok(userItems);
-    }
-
-    /// <summary>Crea una posición para el usuario autenticado.</summary>
     [HttpPost]
-    [ProducesResponseType<string>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Create([FromBody] UserItemDto userItem)
+    [EndpointSummary("Crea una posición para el usuario autenticado.")]
+    [ProducesResponseType<UserItemDto>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict, "application/problem+json")]
+    public async Task<IActionResult> CreateAsync([FromBody] CreateUserItemRequest request, CancellationToken cancellationToken)
     {
-        var userId = User.GetUserId();
-
-        if (userId != userItem.Userid) return BadRequest("User ID mismatch.");
-
-        if (userItem == null) return BadRequest("UserItem cannot be null");
-
-        if (userItem.Cantidad < 1) return BadRequest("Cantidad must be at least 1.");
-
-        var success = await _userItemsLogic.CreateUserItemAsync(userItem);
-
-        return success ? Ok("User item created successfully.") : BadRequest("Failed to create user item.");
+        var (userItem, error) = await userItemsLogic.CreateUserItemAsync(User.GetUserId(), request, cancellationToken);
+        return error is null ? StatusCode(StatusCodes.Status201Created, userItem) : this.ApiProblem(error);
     }
 
-    /// <summary>Actualiza una posición del usuario autenticado.</summary>
-    [HttpPut]
-    [ProducesResponseType<string>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> Update([FromBody] UserItemDto userItems)
-    {
-        var userId = User.GetUserId();
+    [HttpPut("{userItemId:long}")]
+    [EndpointSummary("Actualiza una posición del usuario autenticado.")]
+    [ProducesResponseType<UserItemDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IActionResult> UpdateAsync(long userItemId, [FromBody] UpdateUserItemRequest request, CancellationToken cancellationToken) =>
+        await userItemsLogic.UpdateUserItemAsync(User.GetUserId(), userItemId, request, cancellationToken) is { } userItem
+            ? Ok(userItem)
+            : this.ApiProblem(ApiErrors.UserItemNotFound);
 
-        if (userId != userItems.Userid) return BadRequest("User ID mismatch.");
-
-        if (userItems == null) return BadRequest("UserItem cannot be null");
-
-        if (userItems.Cantidad < 0) return BadRequest("Cantidad cannot be negative.");
-
-        var success = await _userItemsLogic.UpdateUserItemAsync(userItems);
-
-        return success ? Ok("User item updated successfully.") : BadRequest("Failed to update user item.");
-    }
+    [HttpDelete("{userItemId:long}")]
+    [EndpointSummary("Elimina una posición del usuario autenticado sin tocar su histórico.")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound, "application/problem+json")]
+    public async Task<IActionResult> DeleteAsync(long userItemId, CancellationToken cancellationToken) =>
+        await userItemsLogic.DeleteUserItemAsync(User.GetUserId(), userItemId, cancellationToken)
+            ? NoContent()
+            : this.ApiProblem(ApiErrors.UserItemNotFound);
 }

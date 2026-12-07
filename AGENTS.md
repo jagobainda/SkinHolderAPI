@@ -31,6 +31,7 @@ Details: [.agents/general.md](.agents/general.md).
 | Writing C# or project files | [.agents/code-style.md](.agents/code-style.md) |
 | Changing behavior or tests | [.agents/testing.md](.agents/testing.md) |
 | Building or validating changes, changing CI | [.agents/build-and-validation.md](.agents/build-and-validation.md) |
+| Deploying, creating the databases or populating the item catalog | [.agents/deployment.md](.agents/deployment.md) |
 | Changing documentation, agent instructions or recording a decision | [.agents/documentation.md](.agents/documentation.md) |
 
 ## Product references
@@ -39,5 +40,5 @@ Details: [.agents/general.md](.agents/general.md).
 | --- | --- |
 | Authentication contract (frozen) | [SkinHolderAPI/docs/auth.md](SkinHolderAPI/docs/auth.md) |
 | `/stats` endpoints and metrics | [SkinHolderAPI/docs/stats.md](SkinHolderAPI/docs/stats.md) |
-| Scaffolding, local MySQL and user-secrets commands | [SkinHolderAPI/commands.md](SkinHolderAPI/commands.md) |
+| Local MySQL, catalog import, scaffolding and user-secrets commands | [SkinHolderAPI/commands.md](SkinHolderAPI/commands.md) |
 | Technical decisions | [.agents/decisions/](.agents/decisions/) |

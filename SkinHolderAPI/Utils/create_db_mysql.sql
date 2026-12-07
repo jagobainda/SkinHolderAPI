@@ -4,11 +4,6 @@ CREATE DATABASE SkinHolderLog CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 USE SkinHolderLog;
 
-CREATE TABLE users (
-    userid INTEGER PRIMARY KEY AUTO_INCREMENT,
-    username VARCHAR(30) NOT NULL
-) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-
 CREATE TABLE logtype (
     logtypeid INTEGER PRIMARY KEY AUTO_INCREMENT,
     typename VARCHAR(7) NOT NULL
@@ -25,10 +20,9 @@ CREATE TABLE logger (
     logdatetime DATETIME NOT NULL,
     logtypeid INTEGER NOT NULL,
     logplaceid INTEGER NOT NULL,
-    userid INTEGER NOT NULL,
+    userid INTEGER NULL,
     CONSTRAINT fk_logtypeid_logtype FOREIGN KEY (logtypeid) REFERENCES logtype(logtypeid),
-    CONSTRAINT fk_logplaceid_logplace FOREIGN KEY (logplaceid) REFERENCES logplace(logplaceid),
-    CONSTRAINT fk_userid_logger FOREIGN KEY (userid) REFERENCES users(userid)
+    CONSTRAINT fk_logplaceid_logplace FOREIGN KEY (logplaceid) REFERENCES logplace(logplaceid)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 INSERT INTO logtype (typename) VALUES
@@ -86,53 +80,46 @@ CREATE TABLE loginlockouts (
 
 CREATE TABLE items (
     itemid INTEGER PRIMARY KEY AUTO_INCREMENT,
-    nombre VARCHAR(100) NOT NULL,
-    hashnamesteam VARCHAR(300) NOT NULL,
-    gamerpaynombre VARCHAR(300) NOT NULL
+    markethashname VARCHAR(300) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+    UNIQUE INDEX ux_items_markethashname (markethashname)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 CREATE TABLE useritems (
     useritemid BIGINT PRIMARY KEY AUTO_INCREMENT,
-    cantidad INTEGER NOT NULL,
-    preciomediocompra DECIMAL(10, 2) NOT NULL,
-    itemid INTEGER NOT NULL,
     userid INTEGER NOT NULL,
-    INDEX ix_useritems_userid_itemid (userid, itemid),
-    CONSTRAINT fk_itemid_useritems FOREIGN KEY (itemid) REFERENCES items(itemid),
-    CONSTRAINT fk_userid_useritems FOREIGN KEY (userid) REFERENCES users(userid)
+    itemid INTEGER NOT NULL,
+    cantidad INTEGER NOT NULL,
+    preciomediocompra DECIMAL(10, 2) NULL,
+    UNIQUE INDEX ux_useritems_userid_itemid (userid, itemid),
+    CONSTRAINT ck_useritems_cantidad CHECK (cantidad > 0),
+    CONSTRAINT ck_useritems_preciomediocompra CHECK (preciomediocompra IS NULL OR preciomediocompra >= 0),
+    CONSTRAINT fk_userid_useritems FOREIGN KEY (userid) REFERENCES users (userid) ON DELETE CASCADE,
+    CONSTRAINT fk_itemid_useritems FOREIGN KEY (itemid) REFERENCES items (itemid)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 CREATE TABLE registros (
     registroid BIGINT PRIMARY KEY AUTO_INCREMENT,
-    fechahora DATETIME NOT NULL,
-    totalsteam DECIMAL(10, 2) NOT NULL,
-    totalgamerpay DECIMAL(10, 2) NOT NULL,
-    totalcsfloat DECIMAL(10, 2) NOT NULL,
     userid INTEGER NOT NULL,
+    fechahora DATETIME NOT NULL,
+    totalsteam DECIMAL(14, 2) NULL,
+    totalcsfloat DECIMAL(14, 2) NULL,
+    totalbuff DECIMAL(14, 2) NULL,
     INDEX ix_registros_userid_fechahora_registroid (userid, fechahora, registroid),
-    CONSTRAINT fk_userid_registros FOREIGN KEY (userid) REFERENCES users(userid)
+    CONSTRAINT fk_userid_registros FOREIGN KEY (userid) REFERENCES users (userid) ON DELETE CASCADE
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 CREATE TABLE itemprecio (
     itemprecioid BIGINT PRIMARY KEY AUTO_INCREMENT,
-    preciosteam DECIMAL(10, 2) NOT NULL,
-    preciogamerpay DECIMAL(10, 2) NOT NULL,
-    preciocsfloat DECIMAL(10, 2) NOT NULL,
-    useritemid BIGINT NOT NULL,
     registroid BIGINT NOT NULL,
-    INDEX ix_itemprecio_registroid_useritemid (registroid, useritemid),
-    INDEX ix_itemprecio_useritemid_registroid (useritemid, registroid),
-    CONSTRAINT fk_useritemid_itemprecio FOREIGN KEY (useritemid) REFERENCES useritems(useritemid),
-    CONSTRAINT fk_registroid_itemprecio FOREIGN KEY (registroid) REFERENCES registros(registroid)
+    itemid INTEGER NOT NULL,
+    cantidad INTEGER NOT NULL,
+    preciomediocompra DECIMAL(10, 2) NULL,
+    preciosteam DECIMAL(10, 2) NULL,
+    preciocsfloat DECIMAL(10, 2) NULL,
+    preciobuff DECIMAL(10, 2) NULL,
+    UNIQUE INDEX ux_itemprecio_registroid_itemid (registroid, itemid),
+    INDEX ix_itemprecio_itemid_registroid (itemid, registroid),
+    CONSTRAINT ck_itemprecio_cantidad CHECK (cantidad > 0),
+    CONSTRAINT fk_registroid_itemprecio FOREIGN KEY (registroid) REFERENCES registros (registroid) ON DELETE CASCADE,
+    CONSTRAINT fk_itemid_itemprecio FOREIGN KEY (itemid) REFERENCES items (itemid)
 ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
-
-USE SkinHolderLog;
-
-DELIMITER $$
-
-CREATE PROCEDURE deletelogsantiguos()
-BEGIN
-    DELETE FROM logger WHERE logdatetime < DATE_SUB(CURDATE(), INTERVAL 6 MONTH);
-END $$
-
-DELIMITER ;

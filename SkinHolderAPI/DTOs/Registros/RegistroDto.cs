@@ -2,15 +2,13 @@ namespace SkinHolderAPI.DTOs.Registros;
 
 public class RegistroDto
 {
-    public long Registroid { get; set; }
+    public long RegistroId { get; set; }
 
-    public DateTime Fechahora { get; set; }
+    public DateTimeOffset FechaHora { get; set; }
 
-    public decimal Totalsteam { get; set; }
+    public decimal? TotalSteam { get; set; }
 
-    public decimal Totalgamerpay { get; set; }
+    public decimal? TotalCsFloat { get; set; }
 
-    public decimal Totalcsfloat { get; set; }
-
-    public int Userid { get; set; }
+    public decimal? TotalBuff { get; set; }
 }

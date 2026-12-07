@@ -1,101 +1,58 @@
 using Microsoft.EntityFrameworkCore;
-using SkinHolderAPI.Application.Loggers;
+using MySql.Data.MySqlClient;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Models;
-using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.DataService.UserItems;
 
 public interface IUserItemsDataService
 {
-    public Task<List<Useritem>?> GetUserItemsAsync(int userId);
-    public Task<bool> CreateUserItemAsync(Useritem userItem);
-    public Task<bool> UpdateUserItemAsync(long userItemId, int cantidad);
-    public Task<bool> DeleteUserItemAsync(long userItemId);
+    public Task<List<Useritem>> GetUserItemsAsync(int userId, CancellationToken cancellationToken);
+    public Task<Useritem?> GetUserItemAsync(int userId, long userItemId, CancellationToken cancellationToken);
+    public Task<bool> ItemExistsAsync(int itemId, CancellationToken cancellationToken);
+    public Task<bool> CreateUserItemAsync(Useritem userItem, CancellationToken cancellationToken);
+    public Task UpdateUserItemAsync(int userId, long userItemId, int cantidad, decimal? precioMedioCompra, CancellationToken cancellationToken);
+    public Task<bool> DeleteUserItemAsync(int userId, long userItemId, CancellationToken cancellationToken);
 }
 
-public class UserItemsDataService(SkinHolderDbContext context, ILogLogic logLogic, ILogger<UserItemsDataService> logger) : IUserItemsDataService
+public class UserItemsDataService(SkinHolderDbContext context) : IUserItemsDataService
 {
-    private readonly SkinHolderDbContext _context = context;
-    private readonly ILogLogic _logLogic = logLogic;
-    private readonly ILogger<UserItemsDataService> _logger = logger;
+    public Task<List<Useritem>> GetUserItemsAsync(int userId, CancellationToken cancellationToken) =>
+        WithItem(Owned(userId)).OrderBy(userItem => userItem.Item.Markethashname).ToListAsync(cancellationToken);
 
-    private async Task<T?> SafeExecuteAsync<T>(Func<Task<T>> action, string methodName, int userId = 0)
+    public Task<Useritem?> GetUserItemAsync(int userId, long userItemId, CancellationToken cancellationToken) =>
+        WithItem(Owned(userId, userItemId)).FirstOrDefaultAsync(cancellationToken);
+
+    public Task<bool> ItemExistsAsync(int itemId, CancellationToken cancellationToken) =>
+        context.Items.AnyAsync(item => item.Itemid == itemId, cancellationToken);
+
+    public async Task<bool> CreateUserItemAsync(Useritem userItem, CancellationToken cancellationToken)
     {
+        if (await Owned(userItem.Userid).AnyAsync(existing => existing.Itemid == userItem.Itemid, cancellationToken)) return false;
+
+        context.Useritems.Add(userItem);
         try
         {
-            return await action();
-        }
-        catch (Exception ex)
-        {
-            var fullMessage = ex.InnerException != null
-                ? $"{ex.Message} --> Inner: {ex.InnerException.Message}"
-                : ex.Message;
-            _logger.LogError(ex, "Error en {MethodName} para userId={UserId}", methodName, userId);
-            await _logLogic.AddLogAsync(
-                LogBuilder.BuildLoggerDto(
-                    $"Exception in {methodName}: {fullMessage}",
-                    LogType.Error,
-                    LogPlace.Api,
-                    userId
-                )
-            );
-            return default;
-        }
-    }
-
-    public async Task<List<Useritem>?> GetUserItemsAsync(int userId) => await SafeExecuteAsync(
-            async () => await _context.Useritems
-                                      .Where(ui => ui.Userid == userId)
-                                      .Include(ui => ui.Item)
-                                      .ToListAsync(),
-            nameof(GetUserItemsAsync),
-            userId
-        );
-
-    public async Task<bool> CreateUserItemAsync(Useritem userItem)
-    {
-        if (userItem == null) return false;
-
-        return await SafeExecuteAsync(async () =>
-        {
-            var itemExists = await _context.Items.AnyAsync(i => i.Itemid == userItem.Itemid);
-            _logger.LogWarning("CreateUserItemAsync PRE-INSERT: Itemid={Itemid}, Userid={Userid}, Cantidad={Cantidad}, ItemExists={ItemExists}",
-                userItem.Itemid, userItem.Userid, userItem.Cantidad, itemExists);
-
-            if (!itemExists)
-            {
-                _logger.LogError("CreateUserItemAsync: Itemid={Itemid} no existe en la tabla items", userItem.Itemid);
-                return false;
-            }
-
-            await _context.Useritems.AddAsync(userItem);
-            await _context.SaveChangesAsync();
+            await context.SaveChangesAsync(cancellationToken);
             return true;
-        }, nameof(CreateUserItemAsync), userItem.Userid);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is MySqlException { Number: (int)MySqlErrorCode.DuplicateKeyEntry })
+        {
+            return false;
+        }
     }
 
-    public async Task<bool> UpdateUserItemAsync(long userItemId, int cantidad) => await SafeExecuteAsync(async () =>
-                                                                                       {
-                                                                                           var userItem = await _context.Useritems.FirstOrDefaultAsync(ui => ui.Useritemid == userItemId);
+    public Task UpdateUserItemAsync(int userId, long userItemId, int cantidad, decimal? precioMedioCompra, CancellationToken cancellationToken) =>
+        Owned(userId, userItemId).ExecuteUpdateAsync(setters => setters
+            .SetProperty(userItem => userItem.Cantidad, cantidad)
+            .SetProperty(userItem => userItem.Preciomediocompra, precioMedioCompra), cancellationToken);
 
-                                                                                           if (userItem == null) return false;
+    public async Task<bool> DeleteUserItemAsync(int userId, long userItemId, CancellationToken cancellationToken) =>
+        await Owned(userId, userItemId).ExecuteDeleteAsync(cancellationToken) > 0;
 
-                                                                                           userItem.Cantidad = cantidad;
-                                                                                           _context.Useritems.Update(userItem);
+    private IQueryable<Useritem> Owned(int userId) => context.Useritems.Where(userItem => userItem.Userid == userId);
 
-                                                                                           await _context.SaveChangesAsync();
-                                                                                           return true;
-                                                                                       }, nameof(UpdateUserItemAsync));
+    private IQueryable<Useritem> Owned(int userId, long userItemId) => Owned(userId).Where(userItem => userItem.Useritemid == userItemId);
 
-    public async Task<bool> DeleteUserItemAsync(long userItemId) => await SafeExecuteAsync(async () =>
-                                                                         {
-                                                                             var userItem = await _context.Useritems.FirstOrDefaultAsync(ui => ui.Useritemid == userItemId);
-
-                                                                             if (userItem == null) return false;
-
-                                                                             _context.Useritems.Remove(userItem);
-                                                                             await _context.SaveChangesAsync();
-                                                                             return true;
-                                                                         }, nameof(DeleteUserItemAsync));
+    private static IQueryable<Useritem> WithItem(IQueryable<Useritem> userItems) => userItems.AsNoTracking().Include(userItem => userItem.Item);
 }

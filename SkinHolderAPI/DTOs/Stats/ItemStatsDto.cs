@@ -7,27 +7,14 @@ public record ItemMarketDto(
     decimal? Value,
     ChangeDto? ProfitLoss,
     IReadOnlyDictionary<string, ChangeDto?> Changes,
-    decimal? BreakEven)
-{
-    /// <summary>Price at the latest selected snapshot times current quantity. This value is approximate.</summary>
-    public decimal? Value { get; init; } = Value;
-
-    /// <summary>Compares the estimated snapshot value with the current cost basis.</summary>
-    public ChangeDto? ProfitLoss { get; init; } = ProfitLoss;
-
-    /// <summary>Estimated change in holding value using current quantity at both dates, with the percentage change in unit price.</summary>
-    public IReadOnlyDictionary<string, ChangeDto?> Changes { get; init; } = Changes;
-
-    /// <summary>Estimated gross unit sale price needed to recover the current average purchase price after sale fees.</summary>
-    public decimal? BreakEven { get; init; } = BreakEven;
-}
+    decimal? BreakEven);
 
 public record HoldingDto(
     int ItemId,
     string Name,
     long Quantity,
-    decimal AveragePurchasePrice,
-    decimal Invested,
+    decimal? AveragePurchasePrice,
+    decimal? Invested,
     IReadOnlyDictionary<string, ItemMarketDto> Markets);
 
 public record ItemsDto(
@@ -36,21 +23,13 @@ public record ItemsDto(
     bool IsApproximation,
     PageDto<HoldingDto> Holdings);
 
-public record PricedHoldingDto(decimal? Price, decimal? Value)
-{
-    /// <summary>Historical unit price times current quantity. This value is approximate.</summary>
-    public decimal? Value { get; init; } = Value;
-}
+public record PricedHoldingDto(decimal? Price, decimal? Value);
 
 public record ItemSnapshotDto(RegistroPointDto Registro, IReadOnlyDictionary<string, PricedHoldingDto> Markets);
 
 public record ItemHistoryDto(int ItemId, string? Name, long Quantity, bool IsApproximation, IReadOnlyList<ItemSnapshotDto> History);
 
-public record MoverDto(int ItemId, string Name, long Quantity, ChangeDto Change)
-{
-    /// <summary>Absolute change in estimated value using current quantity, with the percentage change in unit price.</summary>
-    public ChangeDto Change { get; init; } = Change;
-}
+public record MoverDto(int ItemId, string Name, long Quantity, ChangeDto Change);
 
 public record MarketMoversDto(IReadOnlyList<MoverDto> RisersByPercent, IReadOnlyList<MoverDto> FallersByPercent);
 
@@ -58,32 +37,11 @@ public record MoversDto(RegistroPointDto? Registro, RegistroPointDto? Baseline, 
 
 public record ItemCategoryDto(string Type, string? Wear, bool IsStatTrak, bool IsSouvenir, string? Weapon);
 
-public record CompositionGroupDto(string Group, int Items, long Units, decimal? Value)
-{
-    /// <summary>Estimated value based on the latest selected snapshot and current quantities. Null when no item in the group has a price.</summary>
-    public decimal? Value { get; init; } = Value;
-}
+public record CompositionGroupDto(string Group, int Items, long Units, decimal? Value);
 
-public record ParetoPointDto(int Items, decimal CumulativePercent)
-{
-    /// <summary>Share of priced holding value represented by the leading items, in percentage points.</summary>
-    public decimal CumulativePercent { get; init; } = CumulativePercent;
-}
+public record ParetoPointDto(int Items, decimal CumulativePercent);
 
-public record ConcentrationDto(decimal? Top1Percent, decimal? Top5Percent, decimal? Top10Percent, decimal? Hhi, IReadOnlyList<ParetoPointDto> Pareto)
-{
-    /// <summary>Share of priced holding value in the largest estimated position, in percentage points.</summary>
-    public decimal? Top1Percent { get; init; } = Top1Percent;
-
-    /// <summary>Share of priced holding value in up to five largest estimated positions, in percentage points.</summary>
-    public decimal? Top5Percent { get; init; } = Top5Percent;
-
-    /// <summary>Share of priced holding value in up to ten largest estimated positions, in percentage points.</summary>
-    public decimal? Top10Percent { get; init; } = Top10Percent;
-
-    /// <summary>Sum of squared value shares of priced holdings on a zero-to-one scale.</summary>
-    public decimal? Hhi { get; init; } = Hhi;
-}
+public record ConcentrationDto(decimal? Top1Percent, decimal? Top5Percent, decimal? Top10Percent, decimal? Hhi, IReadOnlyList<ParetoPointDto> Pareto);
 
 public record MarketCompositionDto(IReadOnlyDictionary<string, IReadOnlyList<CompositionGroupDto>> Groups, ConcentrationDto Concentration);
 

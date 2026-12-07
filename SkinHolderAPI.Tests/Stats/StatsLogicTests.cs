@@ -22,15 +22,16 @@ public class StatsLogicTests
         var firstHolding = Assert.Single(first.Holdings.Items);
         Assert.Equal(1, firstHolding.ItemId);
         Assert.Equal(3, firstHolding.Quantity);
-        Assert.Equal(100m, firstHolding.Invested);
+        Assert.Equal(99.75m, firstHolding.Invested);
         Assert.Equal(2, second.Holdings.TotalCount);
         Assert.Equal(2, second.Holdings.Page);
         var holding = Assert.Single(second.Holdings.Items);
         Assert.Equal(2, holding.ItemId);
         var steam = holding.Markets["steam"];
         Assert.Equal(["7d", "30d"], steam.Changes.Keys);
-        Assert.Equal(new ChangeDto(-10m, -10m / 60m * 100m), steam.Changes["7d"]);
-        Assert.Equal(20m, steam.Changes["30d"]?.Absolute);
+        Assert.Equal(150m, steam.Value);
+        Assert.Equal(new ChangeDto(30m, 25m), steam.Changes["7d"]);
+        Assert.Equal(120m, steam.Changes["30d"]?.Absolute);
         Assert.Equal(["7d", "30d"], second.Baselines.Keys);
         Assert.Equal(4, second.Baselines["7d"]?.RegistroId);
         Assert.Equal(new DateTimeOffset(2024, 6, 3, 12, 0, 0, TimeSpan.FromHours(2)), second.Baselines["7d"]?.Date);
@@ -72,17 +73,17 @@ public class StatsLogicTests
     {
         RegistroRow[] history =
         [
-            new(1, new DateTime(2024, 6, 1, 12, 0, 0), new MarketAmounts(100m, 50m, 0)),
-            new(2, new DateTime(2024, 6, 2, 12, 0, 0), new MarketAmounts(200m, 80m, 0)),
-            new(3, new DateTime(2024, 6, 3, 12, 0, 0), new MarketAmounts(150m, 0, 0))
+            new(1, new DateTime(2024, 6, 1, 12, 0, 0), new MarketAmounts(100m, null, 50m)),
+            new(2, new DateTime(2024, 6, 2, 12, 0, 0), new MarketAmounts(200m, null, 80m)),
+            new(3, new DateTime(2024, 6, 3, 12, 0, 0), new MarketAmounts(150m, null, null))
         ];
 
         var summary = await CreateLogic(new PortfolioStub(allowHistory: true, history)).GetSummaryAsync(
             42, new StatsQuery(), TestContext.Current.CancellationToken);
 
         Assert.Equal(new ChangeDto(-50m, -25m), summary.Markets["steam"].Drawdown);
-        Assert.Null(summary.Markets["gamerpay"].Value);
-        Assert.Null(summary.Markets["gamerpay"].Drawdown);
+        Assert.Null(summary.Markets["buff"].Value);
+        Assert.Null(summary.Markets["buff"].Drawdown);
     }
 
     private static StatsLogic CreateLogic(PortfolioStub data) =>
@@ -112,9 +113,9 @@ public class StatsLogicTests
         private static readonly PriceRow[] Prices =
         [
             Price(3, 1, 38m), Price(3, 2, 30m),
-            Price(4, 1, 40m), Price(4, 2, 60m),
+            Price(4, 1, 40m), Price(4, 2, 60m, quantity: 2),
             Price(5, 1, 45m), Price(5, 2, 45m),
-            Price(6, 1, 50m, csFloat: 40m), Price(6, 2, 50m, gamerPay: 55m), Price(6, 3, 20m, csFloat: 500m)
+            Price(6, 1, 50m, csFloat: 40m), Price(6, 2, 50m, quantity: 3, buff: 55m), Price(6, 3, 20m, csFloat: 500m)
         ];
 
         public List<(long[] Registros, int[]? Items)> PriceRequests { get; } = [];
@@ -124,6 +125,9 @@ public class StatsLogicTests
             Assert.True(allowHistory, "This operation must use bounded snapshot queries.");
             return Task.FromResult(Within(userId, bounds).ToList());
         }
+
+        public Task<List<RegistroRow>> GetEvolutionRowsAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<RegistroRow?> GetLatestRegistroAsync(int userId, (DateOnly? From, DateOnly? To) bounds, CancellationToken cancellationToken) =>
             Task.FromResult(Within(userId, bounds).LastOrDefault());
@@ -145,14 +149,10 @@ public class StatsLogicTests
         {
             Assert.Equal(42, userId);
             Assert.Null(itemId);
-            return Task.FromResult<List<HoldingRow>>([new(2, "Two", 1, 55m), new(1, "One", 2, 30m), new(1, "One", 1, 40m)]);
+            return Task.FromResult<List<HoldingRow>>([new(2, "Two", 1, 55m), new(1, "One", 3, 33.25m)]);
         }
 
-        public Task<HoldingsTotals> GetHoldingsTotalsAsync(int userId, CancellationToken cancellationToken)
-        {
-            Assert.Equal(42, userId);
-            return Task.FromResult(new HoldingsTotals(2, 4, 155m));
-        }
+        public Task<decimal?> GetCurrentInvestedAsync(int userId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<List<PriceRow>> GetPricesAsync(int userId, (DateOnly? From, DateOnly? To) bounds, long[]? registroIds, int[]? itemIds, CancellationToken cancellationToken)
         {
@@ -172,9 +172,9 @@ public class StatsLogicTests
             });
         }
 
-        private static RegistroRow Registro(long id, DateTime date, decimal steam) => new(id, date, new MarketAmounts(steam, 0, 0));
+        private static RegistroRow Registro(long id, DateTime date, decimal steam) => new(id, date, new MarketAmounts(steam, null, null));
 
-        private static PriceRow Price(int registroId, int itemId, decimal steam, decimal gamerPay = 0, decimal csFloat = 0) =>
-            new(registroId * 10 + itemId, itemId, $"Item {itemId}", registroId, Registros[registroId - 1].Date, new MarketAmounts(steam, gamerPay, csFloat));
+        private static PriceRow Price(int registroId, int itemId, decimal steam, int quantity = 1, decimal? csFloat = null, decimal? buff = null) =>
+            new(registroId * 10 + itemId, itemId, $"Item {itemId}", registroId, Registros[registroId - 1].Date, quantity, new MarketAmounts(steam, csFloat, buff));
     }
 }

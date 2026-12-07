@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SkinHolderAPI.Application.Loggers;
 using SkinHolderAPI.DTOs.Loggers;
+using SkinHolderAPI.Utils;
 
 namespace SkinHolderAPI.Controllers;
 
@@ -10,19 +11,11 @@ namespace SkinHolderAPI.Controllers;
 [Authorize]
 public class LogController(ILogLogic logLogic) : ControllerBase
 {
-    private readonly ILogLogic _logLogic = logLogic;
-
-    /// <summary>Registra un mensaje de diagnóstico del cliente.</summary>
+    [EndpointSummary("Registra un mensaje de diagnóstico del cliente.")]
     [HttpPost("AddLog")]
     [ProducesResponseType<bool>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    public async Task<IActionResult> AddLog([FromBody] LoggerDto loggerDto)
-    {
-        if (loggerDto == null) return BadRequest("Log cannot be null.");
-        if (string.IsNullOrWhiteSpace(loggerDto.LogDescription) || loggerDto.LogDescription.Length > 500) return BadRequest("Invalid log description.");
-
-        var success = await _logLogic.AddLogAsync(loggerDto);
-
-        return Ok(success);
-    }
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest, "application/problem+json")]
+    [ProducesResponseType(typeof(void), StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<bool>> AddLog([FromBody] LoggerDto loggerDto) =>
+        Ok(await logLogic.AddLogAsync(loggerDto, User.GetUserId()));
 }

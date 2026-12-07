@@ -1,16 +1,39 @@
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using MySql.Data.MySqlClient;
 using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.DTOs.Auth;
+using SkinHolderAPI.Models;
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
+using static SkinHolderAPI.Tests.Auth.AuthTestHost;
 
 namespace SkinHolderAPI.Tests.Auth;
 
 public partial class AuthIntegrationTests
 {
+    [Fact]
+    public async Task Login_RejectsBothRetiredPasswordFormatsWithInvalidCredentials()
+    {
+        await using var host = await AuthTestHost.CreateAsync();
+        var digest = Convert.ToHexString(SHA512.HashData(Encoding.UTF8.GetBytes(AuthTestHost.Password)));
+        var wrapped = "w1$" + new PasswordLogic().Hash(new User(), digest);
+        await host.ExecuteAsync("INSERT INTO users (username, passwordhash) VALUES ('legacy.sha512', @digest), ('legacy.wrapped', @wrapped)",
+            new MySqlParameter("@digest", digest), new MySqlParameter("@wrapped", wrapped));
+        using var client = host.CreateClient();
+
+        foreach (var username in new[] { "legacy.sha512", "legacy.wrapped" })
+        {
+            using var response = await AttemptLoginAsync(client, username, AuthTestHost.Password);
+            await AssertProblemAsync(response, HttpStatusCode.Unauthorized, "invalid_credentials");
+        }
+
+        Assert.Equal(0L, Convert.ToInt64(await host.ScalarAsync("SELECT COUNT(*) FROM sessions"), CultureInfo.InvariantCulture));
+    }
+
     [Fact]
     public async Task Sessions_OnlyOwnerCanListAndRevoke()
     {

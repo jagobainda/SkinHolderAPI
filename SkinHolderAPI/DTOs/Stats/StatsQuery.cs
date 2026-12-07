@@ -8,7 +8,7 @@ namespace SkinHolderAPI.DTOs.Stats;
 
 public class StatsMarketQuery
 {
-    internal const string MarketPattern = "^(steam|gamerpay|csfloat|all)$";
+    internal const string MarketPattern = "^(steam|csfloat|buff|all)$";
 
     [Required, RegularExpression(MarketPattern)]
     public string Market { get; set; } = "all";

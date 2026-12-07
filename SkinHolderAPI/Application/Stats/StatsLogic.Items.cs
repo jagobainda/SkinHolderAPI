@@ -14,7 +14,7 @@ public partial class StatsLogic
             ["7d"] = await GetPeriodBaselineAsync(userId, bounds, latest, "7d", cancellationToken),
             ["30d"] = await GetPeriodBaselineAsync(userId, bounds, latest, "30d", cancellationToken)
         };
-        var holdings = await GetPositionsAsync(userId, cancellationToken);
+        var holdings = await statsDataService.GetHoldingsAsync(userId, null, cancellationToken);
         var selected = Page(holdings, query);
         var itemIds = selected.Select(row => row.ItemId).ToArray();
         var prices = await GetLatestPricesAsync(userId, latest, itemIds, cancellationToken);
@@ -30,33 +30,31 @@ public partial class StatsLogic
             var values = StatsMarkets.Map(markets, market =>
             {
                 var price = current.Price(market);
-                var value = price * holding.Quantity;
                 var changes = baselines.ToDictionary(entry => entry.Key, entry => entry.Value == null
                     ? null
-                    : StatsHoldings.ValueChange(current, pricesByRegistro.GetValueOrDefault(entry.Value.Id)?.GetValueOrDefault(holding.ItemId), holding.Quantity, market));
+                    : StatsHoldings.ValueChange(current, pricesByRegistro.GetValueOrDefault(entry.Value.Id)?.GetValueOrDefault(holding.ItemId), market));
 
-                return new ItemMarketDto(price, value, StatsSeries.Change(value, holding.Invested), changes, marketFees.Value.BreakEven(market, holding.AveragePrice));
+                return new ItemMarketDto(price, current.Value(market), StatsSeries.Change(price * holding.Quantity, holding.Invested),
+                    changes, marketFees.Value.BreakEven(market, holding.AveragePrice));
             });
 
             return new HoldingDto(holding.ItemId, holding.Name, holding.Quantity, holding.AveragePrice, holding.Invested, values);
         }).ToArray();
 
         return new ItemsDto(latest?.Point(), baselines.ToDictionary(entry => entry.Key, entry => entry.Value?.Point()),
-            true, new PageDto<HoldingDto>(query.Page, query.PageSize, holdings.Length, items));
+            true, new PageDto<HoldingDto>(query.Page, query.PageSize, holdings.Count, items));
     }
 
     public async Task<ItemHistoryDto> GetItemHistoryAsync(int userId, int itemId, StatsQuery query, CancellationToken cancellationToken)
     {
-        var holdings = await statsDataService.GetHoldingsAsync(userId, itemId, cancellationToken);
+        var holding = (await statsDataService.GetHoldingsAsync(userId, itemId, cancellationToken)).SingleOrDefault();
         var prices = await statsDataService.GetPricesAsync(userId, query.GetBounds(), null, [itemId], cancellationToken);
-        var quantity = holdings.Sum(row => (long)row.Quantity);
         var markets = StatsMarkets.Select(query.Market);
-        var history = prices.GroupBy(row => row.RegistroId).Select(group => group.MaxBy(row => row.Id)!)
-            .OrderBy(row => row.Date).ThenBy(row => row.RegistroId)
-            .Select(row => new ItemSnapshotDto(row.Point(), StatsMarkets.Map(markets, market => StatsHoldings.PricedHolding(row, quantity, market))))
+        var history = prices.OrderBy(row => row.Date).ThenBy(row => row.RegistroId)
+            .Select(row => new ItemSnapshotDto(row.Point(), StatsMarkets.Map(markets, market => StatsHoldings.PricedHolding(row, market))))
             .ToArray();
 
-        return new ItemHistoryDto(itemId, holdings.FirstOrDefault()?.Name ?? prices.FirstOrDefault()?.Name, quantity, true, history);
+        return new ItemHistoryDto(itemId, holding?.Name ?? prices.FirstOrDefault()?.Name, holding?.Quantity ?? 0, false, history);
     }
 
     public async Task<MoversDto> GetMoversAsync(int userId, StatsMoversQuery query, CancellationToken cancellationToken)
@@ -67,30 +65,27 @@ public partial class StatsLogic
         if (latest == null || baseline == null)
             return new MoversDto(latest?.Point(), null, StatsMarkets.Map(markets, _ => new MarketMoversDto([], [])));
 
-        var holdings = await GetPositionsAsync(userId, cancellationToken);
         var prices = await statsDataService.GetPricesAsync(userId, default, [latest.Id, baseline.Id], null, cancellationToken);
         var byRegistro = prices.ToLookup(row => row.RegistroId);
-        var current = StatsHoldings.PricesByItem(byRegistro[latest.Id]);
         var earlier = StatsHoldings.PricesByItem(byRegistro[baseline.Id]);
 
         return new MoversDto(latest.Point(), baseline.Point(),
-            StatsMarkets.Map(markets, market => StatsHoldings.Movers(holdings, current, earlier, market, query.Limit)));
+            StatsMarkets.Map(markets, market => StatsHoldings.Movers(byRegistro[latest.Id], earlier, market, query.Limit)));
     }
 
     public async Task<CompositionDto> GetCompositionAsync(int userId, StatsQuery query, CancellationToken cancellationToken)
     {
         var latest = await statsDataService.GetLatestRegistroAsync(userId, query.GetBounds(), cancellationToken);
-        var holdings = await GetPositionsAsync(userId, cancellationToken);
         var prices = await GetLatestPricesAsync(userId, latest, null, cancellationToken);
-        var categories = holdings.Select(row => (row, ItemCategoryParser.Parse(row.Name))).ToArray();
+        var categories = prices.Values.Select(row => (row, ItemCategoryParser.Parse(row.Name))).ToArray();
 
-        return new CompositionDto(latest?.Point(), true, StatsMarkets.Map(StatsMarkets.Select(query.Market),
-            market => StatsHoldings.Composition(categories, prices, market)));
+        return new CompositionDto(latest?.Point(), false, StatsMarkets.Map(StatsMarkets.Select(query.Market),
+            market => StatsHoldings.Composition(categories, market)));
     }
 
-    private static IReadOnlyList<HoldingPosition> Page(HoldingPosition[] holdings, StatsPageQuery query)
+    private static IReadOnlyList<HoldingRow> Page(IReadOnlyList<HoldingRow> holdings, StatsPageQuery query)
     {
         var skip = (long)(query.Page - 1) * query.PageSize;
-        return skip >= holdings.Length ? [] : holdings.OrderBy(row => row.ItemId).Skip((int)skip).Take(query.PageSize).ToArray();
+        return skip >= holdings.Count ? [] : holdings.OrderBy(row => row.ItemId).Skip((int)skip).Take(query.PageSize).ToArray();
     }
 }

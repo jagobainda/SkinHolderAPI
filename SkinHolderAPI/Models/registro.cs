@@ -4,15 +4,15 @@ public partial class Registro
 {
     public long Registroid { get; set; }
 
+    public int Userid { get; set; }
+
     public DateTime Fechahora { get; set; }
 
-    public decimal Totalsteam { get; set; }
+    public decimal? Totalsteam { get; set; }
 
-    public decimal Totalgamerpay { get; set; }
+    public decimal? Totalcsfloat { get; set; }
 
-    public decimal Totalcsfloat { get; set; }
-
-    public int Userid { get; set; }
+    public decimal? Totalbuff { get; set; }
 
     public virtual ICollection<Itemprecio> Itemprecios { get; set; } = new List<Itemprecio>();
 

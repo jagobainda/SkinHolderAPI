@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 2026-12-01.
+Superseded by [0003](0003-fresh-schema-v2.md), 2026-12-07.
 
 ## Context
 
