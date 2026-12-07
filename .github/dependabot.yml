@@ -1,6 +1,5 @@
 version: 2
 updates:
-    # Dependencias NuGet del proyecto (EF Core, MySql.EntityFrameworkCore, JwtBearer, Swashbuckle, Mapster...)
     - package-ecosystem: nuget
       directory: /
       schedule:

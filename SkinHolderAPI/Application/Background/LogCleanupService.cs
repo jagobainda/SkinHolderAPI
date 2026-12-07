@@ -35,7 +35,7 @@ public class LogCleanupService(IServiceScopeFactory scopeFactory, ILogger<LogCle
                 using var scope = scopeFactory.CreateScope();
                 var logLogic = scope.ServiceProvider.GetRequiredService<ILogLogic>();
 
-                var cutoffDate = DateTime.UtcNow.AddMonths(-4);
+                var cutoffDate = DateTime.Now.AddMonths(-4);
                 await logLogic.DeleteOldLogsAsync(cutoffDate);
 
                 logger.LogInformation("Weekly log cleanup completed. Deleted logs older than {Date}", cutoffDate);

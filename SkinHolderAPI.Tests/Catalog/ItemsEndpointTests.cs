@@ -1,4 +1,4 @@
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.DTOs.Auth;
 using SkinHolderAPI.Tests.Auth;
 using System.IO.Compression;
@@ -28,7 +28,7 @@ public class ItemsEndpointTests
         foreach (var name in seededNames)
             await host.ExecuteAsync(
                 "INSERT INTO items (markethashname) VALUES (@name);",
-                new MySqlParameter("@name", name));
+                new NpgsqlParameter("@name", name));
 
         using var client = await host.LoginAsync(AuthTestHost.Username);
         using var response = await client.GetAsync("/Items", CancellationToken);
@@ -94,7 +94,7 @@ public class ItemsEndpointTests
         for (var i = 0; i < 20; i++)
             await host.ExecuteAsync(
                 "INSERT INTO items (markethashname) VALUES (@name);",
-                new MySqlParameter("@name", $"Item {i:D2} | Case Hardened (Factory New)"));
+                new NpgsqlParameter("@name", $"Item {i:D2} | Case Hardened (Factory New)"));
 
         using var client = await host.LoginAsync(AuthTestHost.Username);
 
@@ -132,12 +132,10 @@ public class ItemsEndpointTests
     {
         await using var host = await AuthTestHost.CreateAsync();
         await host.ExecuteAsync("""
-            SET SESSION cte_max_recursion_depth = 20000;
             INSERT INTO items (markethashname)
-            WITH RECURSIVE n (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 9999)
-            SELECT CONCAT(ELT(1 + i % 6, 'AK-47', 'AWP', 'M4A1-S', 'Glock-18', 'USP-S', 'Desert Eagle'), ' | Skin ', i DIV 30, ' (',
-                ELT(1 + i % 5, 'Factory New', 'Minimal Wear', 'Field-Tested', 'Well-Worn', 'Battle-Scarred'), ')')
-            FROM n;
+            SELECT CONCAT((ARRAY['AK-47', 'AWP', 'M4A1-S', 'Glock-18', 'USP-S', 'Desert Eagle'])[1 + i % 6], ' | Skin ', i / 30, ' (',
+                (ARRAY['Factory New', 'Minimal Wear', 'Field-Tested', 'Well-Worn', 'Battle-Scarred'])[1 + i % 5], ')')
+            FROM generate_series(0, 9999) AS i;
             """);
         using var client = await host.LoginAsync(AuthTestHost.Username);
 

@@ -5,35 +5,102 @@ Never run any command in this document against a production or shared server unl
 ## Coordinated v2 rollout
 
 - Deploy the v2 API at the same time as the v2 clients (Desktop, Android and Web). Older clients are incompatible with the v2 contract and stop working once the v2 API is live.
-- v2 starts on fresh databases without data migration; see [ADR 0003](decisions/0003-fresh-schema-v2.md).
+- v2 starts on fresh PostgreSQL 18 databases without data migration; see [ADR 0003](decisions/0003-fresh-schema-v2.md) and [ADR 0004](decisions/0004-postgresql.md).
 - If updating an existing server, remove the obsolete `CSFloatKey` key from the server's `appsettings.Production.json` (that file is gitignored and does not exist in the repository).
-- The API MySQL user (for example `skinholderapi@localhost`) needs `SELECT, INSERT, UPDATE, DELETE` on `SkinHolderDB.*` and `SkinHolderLog.*`. No `EXECUTE` privilege or cron job is needed for log cleanup; `LogCleanupService` handles log retention in-process.
+- No `EXECUTE` privilege or cron job is needed for log cleanup; `LogCleanupService` handles log retention in-process.
+- v2 no longer uses the v1 database server. Retire it once v2 is deployed and verified; ask the user before removing it or its data.
 
 ## Creating the databases
 
-[create_db_mysql.sql](../SkinHolderAPI/Utils/create_db_mysql.sql) creates both `SkinHolderLog` and `SkinHolderDB` with the complete v2 schema and the `logtype`/`logplace` seed rows.
+These steps assume the Linux VPS described below (systemd, `/opt/skinholderapi/current`, `/etc/skinholderapi/api.env`). Script paths are relative to the repository root.
 
-Warning: the script starts with `DROP DATABASE IF EXISTS` for both databases. Confirm that neither database exists or holds data to preserve before running it; if either already exists, stop and ask the user.
+### Installing PostgreSQL 18
 
-Run it without putting any password on the command line or in a file:
-
-- On Linux with root socket authentication (standard VPS setup):
+Check the distribution first (`cat /etc/os-release`) and confirm that it is a Debian or Ubuntu release supported by the official PostgreSQL Apt repository ([Debian](https://www.postgresql.org/download/linux/debian/), [Ubuntu](https://www.postgresql.org/download/linux/ubuntu/)); otherwise stop and ask the user. Configure the repository and install the server:
 
 ```bash
-sudo mysql < SkinHolderAPI/Utils/create_db_mysql.sql
+sudo apt install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+sudo apt update
+sudo apt install postgresql-18
 ```
 
-- With an interactive MySQL password prompt:
+### Roles and databases
+
+- `skinholder_owner` cannot log in. It owns both databases, and therefore their `public` schema, and the schema scripts run as this role.
+- `skinholder_api` is the API login, without superuser, database or role creation rights.
+
+If either role or database already exists, stop and ask the user. Open an interactive session as the `postgres` superuser:
 
 ```bash
-mysql -u root -p < SkinHolderAPI/Utils/create_db_mysql.sql
+sudo -u postgres psql -v ON_ERROR_STOP=1
+```
+
+```sql
+CREATE ROLE skinholder_owner NOLOGIN;
+CREATE ROLE skinholder_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE DATABASE skinholderdb OWNER skinholder_owner ENCODING 'UTF8' TEMPLATE template0;
+CREATE DATABASE skinholderlog OWNER skinholder_owner ENCODING 'UTF8' TEMPLATE template0;
+\password skinholder_api
+```
+
+`\password` prompts for the password. Never put it on the command line or in a new file; it goes only in the API configuration ([Connection strings](#connection-strings)).
+
+### Applying the schema
+
+[skinholderdb.sql](../SkinHolderAPI/Utils/postgres/skinholderdb.sql) and [skinholderlog.sql](../SkinHolderAPI/Utils/postgres/skinholderlog.sql) create the complete v2 schema and the `logtype`/`logplace` seed rows. They are schema-only and idempotent: a repeated run changes nothing. Apply each one to its database as `skinholder_owner` (the `postgres` system user must be able to read the files):
+
+```bash
+sudo -u postgres psql -v ON_ERROR_STOP=1 --single-transaction -d skinholderdb -c 'SET ROLE skinholder_owner' -f SkinHolderAPI/Utils/postgres/skinholderdb.sql
+sudo -u postgres psql -v ON_ERROR_STOP=1 --single-transaction -d skinholderlog -c 'SET ROLE skinholder_owner' -f SkinHolderAPI/Utils/postgres/skinholderlog.sql
 ```
 
 Do not apply any migration scripts on a newly created database; [Migrations/](../SkinHolderAPI/Utils/Migrations/) is empty at the v2 baseline.
 
+### Permissions
+
+Grant the API role access as `skinholder_owner` in each database. Run this in `sudo -u postgres psql -v ON_ERROR_STOP=1 -d skinholderdb`, then repeat it in `skinholderlog` with that database name:
+
+```sql
+SET ROLE skinholder_owner;
+REVOKE ALL ON DATABASE skinholderdb FROM PUBLIC;
+GRANT CONNECT ON DATABASE skinholderdb TO skinholder_api;
+GRANT USAGE ON SCHEMA public TO skinholder_api;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO skinholder_api;
+```
+
+The keys are `IDENTITY` columns, so no sequence privileges are needed. `skinholder_api` cannot truncate tables or create objects. `ALL TABLES` covers only existing tables: run the last `GRANT` again after a migration that adds a table.
+
+Then, as `postgres` in `sudo -u postgres psql -v ON_ERROR_STOP=1`, remove the default `PUBLIC` access to the maintenance databases so that the API role can only connect to its two databases:
+
+```sql
+REVOKE CONNECT, TEMPORARY ON DATABASE postgres FROM PUBLIC;
+REVOKE CONNECT ON DATABASE template1 FROM PUBLIC;
+```
+
+### Connection strings
+
+The API reads `ConnectionStrings:DefaultConnection` (`skinholderdb`) and `ConnectionStrings:LogConnection` (`skinholderlog`) in Npgsql format. Set them with an editor in the existing `/etc/skinholderapi/api.env` (or under `ConnectionStrings` in the existing `appsettings.Production.json`), never through shell arguments:
+
+```text
+ConnectionStrings__DefaultConnection=Host=127.0.0.1;Port=5432;Database=skinholderdb;Username=skinholder_api;Password=<password>
+ConnectionStrings__LogConnection=Host=127.0.0.1;Port=5432;Database=skinholderlog;Username=skinholder_api;Password=<password>
+```
+
+With a database host other than loopback, append `;SSL Mode=VerifyFull;Root Certificate=<path-to-server-ca.pem>` to validate the server certificate against its CA and verify that it matches the hostname.
+
+### Backups
+
+Back up both databases in custom format and restore them with `pg_restore`. The dumps do not include roles; recreate them as above.
+
+```bash
+sudo -u postgres pg_dump -Fc -d skinholderdb -f /var/lib/postgresql/skinholderdb.dump
+sudo -u postgres pg_dump -Fc -d skinholderlog -f /var/lib/postgresql/skinholderlog.dump
+```
+
 ## Populating the item catalog
 
-`SkinHolderDB.items` starts empty and is populated with the API's built-in CLI mode:
+`items` in `skinholderdb` starts empty and is populated with the API's built-in CLI mode:
 
 ```bash
 dotnet SkinHolderAPI.dll import-catalog [<path-or-url>]
@@ -81,7 +148,7 @@ The importer is safe to re-run whenever new CS2 items are released:
 
 - It inserts only missing names in batched parameterized writes inside a transaction.
 - It never deletes or updates existing rows (historical `itemprecio` rows reference `items.itemid`).
-- It preserves case (`utf8mb4_bin`) and uses `doublespace_name` when present on an entry.
+- It preserves case (`C` collation) and uses `doublespace_name` when present on an entry.
 - If the primary JSON is invalid or lacks an `items` object, it aborts without writing anything.
 
 ### Interpreting the output
@@ -111,11 +178,9 @@ Exit code `0` means the write succeeded (including when `0` new rows were insert
 
 ## Verifying the catalog
 
-Check the total row count and verify case sensitivity (`utf8mb4_bin`) and double-space preservation (`doublespace_name`). The source key `Sticker | niko | Paris 2023` carries `doublespace_name` `Sticker | niko  | Paris 2023` (two spaces before the second `|`), so that is the stored name:
+Check the total row count and verify case sensitivity (`C` collation) and double-space preservation (`doublespace_name`). The source key `Sticker | niko | Paris 2023` carries `doublespace_name` `Sticker | niko  | Paris 2023` (two spaces before the second `|`), so that is the stored name. Run the queries in `sudo -u postgres psql -d skinholderdb`:
 
 ```sql
-USE SkinHolderDB;
-
 SELECT COUNT(*) FROM items;
 
 SELECT itemid, markethashname

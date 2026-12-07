@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.DataService.Contexts;
+using SkinHolderAPI.Models;
 
 namespace SkinHolderAPI.DataService.Auth;
 
@@ -19,27 +21,31 @@ public class LoginLockoutDataService(SkinHolderDbContext context) : ILoginLockou
             .Select(lockout => lockout.Lockeduntil)
             .SingleOrDefaultAsync(cancellationToken);
 
-    public Task RecordFailureAsync(string username, DateTime now, LockoutOptions options, CancellationToken cancellationToken)
+    public async Task RecordFailureAsync(string username, DateTime now, LockoutOptions options, CancellationToken cancellationToken)
     {
-        var resetCutoff = now.AddHours(-options.ResetHours);
-        var firstFailureMinutes = options.FirstFailureMinutes;
-        DateTime? initialLock = firstFailureMinutes > 0 ? now.AddMinutes(firstFailureMinutes) : null;
+        if (await IncrementAsync(username, now, options, cancellationToken) > 0 ||
+            await context.Loginlockouts.AnyAsync(lockout => lockout.Username == username && lockout.Lockeduntil > now, cancellationToken)) return;
 
-        // MySQL evaluates these assignments in order, so lockeduntil uses the new failure count.
-        return context.Database.ExecuteSqlAsync($"""
-            INSERT INTO loginlockouts (username, failedattempts, lockeduntil, lastfailureat)
-            VALUES ({username}, 1, {initialLock}, {now})
-            ON DUPLICATE KEY UPDATE
-                failedattempts = IF(lockeduntil > {now}, failedattempts,
-                    IF(lastfailureat < {resetCutoff}, 1, LEAST(failedattempts + 1, 2147483647))),
-                lastfailureat = IF(lockeduntil > {now}, lastfailureat, {now}),
-                lockeduntil = CASE
-                    WHEN lockeduntil > {now} THEN lockeduntil
-                    WHEN failedattempts < {options.FreeAttempts} THEN NULL
-                    ELSE TIMESTAMPADD(MINUTE, LEAST({options.MaxMinutes},
-                        {options.BaseMinutes} * POW(2, LEAST(failedattempts - {options.FreeAttempts}, 31))), {now})
-                END
-            """, cancellationToken);
+        var firstFailureMinutes = options.FirstFailureMinutes;
+        var entry = context.Loginlockouts.Add(new Loginlockout
+        {
+            Username = username,
+            Failedattempts = 1,
+            Lockeduntil = firstFailureMinutes > 0 ? now.AddMinutes(firstFailureMinutes) : null,
+            Lastfailureat = now
+        });
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "loginlockouts_pkey" })
+        {
+            await IncrementAsync(username, now, options, cancellationToken);
+        }
+        finally
+        {
+            entry.State = EntityState.Detached;
+        }
     }
 
     public Task ClearAsync(string username, CancellationToken cancellationToken) =>
@@ -49,4 +55,24 @@ public class LoginLockoutDataService(SkinHolderDbContext context) : ILoginLockou
         context.Loginlockouts.Where(lockout => lockout.Lastfailureat < cutoff &&
                 (lockout.Lockeduntil == null || lockout.Lockeduntil <= now))
             .ExecuteDeleteAsync(cancellationToken);
+
+    private Task<int> IncrementAsync(string username, DateTime now, LockoutOptions options, CancellationToken cancellationToken)
+    {
+        var resetCutoff = now.AddHours(-options.ResetHours);
+
+        return context.Loginlockouts
+            .Where(lockout => lockout.Username == username && (lockout.Lockeduntil == null || lockout.Lockeduntil <= now))
+            .Select(lockout => new
+            {
+                Lockout = lockout,
+                Attempts = lockout.Lastfailureat < resetCutoff ? 1 : Math.Min(lockout.Failedattempts + 1L, int.MaxValue)
+            })
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(next => next.Lockout.Failedattempts, next => (int)next.Attempts)
+                .SetProperty(next => next.Lockout.Lastfailureat, now)
+                .SetProperty(next => next.Lockout.Lockeduntil, next => next.Attempts < options.FreeAttempts
+                    ? null
+                    : now.AddMinutes(Math.Min(options.MaxMinutes,
+                        options.BaseMinutes * Math.Pow(2, Math.Min(next.Attempts - options.FreeAttempts, 31))))), cancellationToken);
+    }
 }

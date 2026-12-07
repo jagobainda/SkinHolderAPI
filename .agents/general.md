@@ -41,7 +41,7 @@ YAML, scripts, SQL and `.http` files.
 - Secrets live only in user-secrets or environment variables, never in
   `appsettings*.json`, code, tests, docs or commit messages. Local setup:
   [commands.md](../SkinHolderAPI/commands.md).
-- Never connect to, query or migrate the production database. Use a local MySQL
+- Never connect to, query or migrate the production database. Use a local PostgreSQL
   or the test database ([testing.md](testing.md)).
 
 ## Hand-off

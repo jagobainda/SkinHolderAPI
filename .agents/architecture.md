@@ -1,6 +1,6 @@
 # Architecture
 
-ASP.NET Core API on .NET 11 using controllers, EF Core on MySQL and Mapster.
+ASP.NET Core API on .NET 11 using controllers, EF Core on PostgreSQL 18 and Mapster.
 Projects: [SkinHolderAPI/](../SkinHolderAPI/) and
 [SkinHolderAPI.Tests/](../SkinHolderAPI.Tests/).
 

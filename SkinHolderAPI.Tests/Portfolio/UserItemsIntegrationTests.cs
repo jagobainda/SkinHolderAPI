@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.DataService.UserItems;
 using SkinHolderAPI.Models;
@@ -40,7 +40,7 @@ public class UserItemsIntegrationTests
         Assert.Equal(2.16m, userItem.GetProperty("precioMedioCompra").GetDecimal());
         var position = userItem.GetProperty("userItemId").GetInt64();
         Assert.Equal(userId, Assert.IsType<int>(await host.ScalarAsync("SELECT userid FROM useritems WHERE useritemid = @id",
-            new MySqlParameter("@id", position))));
+            new NpgsqlParameter("@id", position))));
 
         using var withoutCost = await client.PostAsJsonAsync("/UserItems", new { itemId = upper, cantidad = 1 }, CancellationToken);
         Assert.Equal(JsonValueKind.Null, (await withoutCost.ReadJsonAsync(HttpStatusCode.Created)).GetProperty("precioMedioCompra").ValueKind);
@@ -87,7 +87,7 @@ public class UserItemsIntegrationTests
         using var legacyUpdate = await client.PutAsJsonAsync("/UserItems", new { useritemid = position, cantidad = 0, userid = userId }, CancellationToken);
         Assert.Equal(HttpStatusCode.MethodNotAllowed, legacyUpdate.StatusCode);
         Assert.Equal(5, Assert.IsType<int>(await host.ScalarAsync("SELECT cantidad FROM useritems WHERE useritemid = @id",
-            new MySqlParameter("@id", position))));
+            new NpgsqlParameter("@id", position))));
 
         using var registro = await client.PostAsJsonAsync("/Registros",
             new { precios = new[] { new { itemId = chroma, precioSteam = 3.10m } } }, CancellationToken);
@@ -148,10 +148,10 @@ public class UserItemsIntegrationTests
         var chroma = await host.AddItemAsync("Chroma Case");
         var userId = await host.UserIdAsync(AuthTestHost.Username);
         await host.ExecuteAsync("INSERT INTO useritems (userid, itemid, cantidad) VALUES (@userId, @itemId, 1)",
-            new MySqlParameter("@userId", userId), new MySqlParameter("@itemId", chroma));
+            new NpgsqlParameter("@userId", userId), new NpgsqlParameter("@itemId", chroma));
         var errors = new List<string>();
         await using var context = new SkinHolderDbContext(new DbContextOptionsBuilder<SkinHolderDbContext>()
-            .UseMySQL(host.ConnectionString).LogTo(errors.Add, LogLevel.Error).Options);
+            .UseNpgsql(host.ConnectionString).LogTo(errors.Add, LogLevel.Error).Options);
 
         var created = await new UserItemsDataService(context)
             .CreateUserItemAsync(new Useritem { Userid = userId, Itemid = chroma, Cantidad = 2 }, CancellationToken);
@@ -161,7 +161,25 @@ public class UserItemsIntegrationTests
         Assert.Equal(1L, await host.CountAsync("useritems"));
     }
 
+    [Fact]
+    public async Task CreateUserItem_ConcurrentDuplicatesReturnOneCreatedAndTheRestConflict()
+    {
+        await using var host = await AuthTestHost.CreateAsync();
+        var chroma = await host.AddItemAsync("Chroma Case");
+        using var client = await host.LoginAsync(AuthTestHost.Username);
+
+        var responses = await Task.WhenAll(Enumerable.Range(0, 8)
+            .Select(_ => client.PostAsJsonAsync("/UserItems", new { itemId = chroma, cantidad = 1 }, CancellationToken)));
+        foreach (var response in responses)
+            using (response)
+                if (response.StatusCode != HttpStatusCode.Created)
+                    await response.AssertProblemAsync(HttpStatusCode.Conflict, "useritem_duplicate");
+
+        Assert.Single(responses, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Equal(1L, await host.CountAsync("useritems"));
+    }
+
     private static async Task<string> PositionRowAsync(AuthTestHost host, long position) =>
         Assert.IsType<string>(await host.ScalarAsync("SELECT CONCAT_WS('|', itemid, cantidad, preciomediocompra) FROM useritems WHERE useritemid = @id",
-            new MySqlParameter("@id", position)));
+            new NpgsqlParameter("@id", position)));
 }

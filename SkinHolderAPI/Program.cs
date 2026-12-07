@@ -59,11 +59,11 @@ public class Program
         });
 
         builder.Services.AddDbContext<SkinHolderDbContext>(options =>
-            options.UseMySQL(
+            options.UseNpgsql(
                 builder.Configuration.GetConnectionString("DefaultConnection")!));
 
         builder.Services.AddDbContext<SkinHolderLogDbContext>(options =>
-            options.UseMySQL(
+            options.UseNpgsql(
                 builder.Configuration.GetConnectionString("LogConnection")!));
 
         builder.Services.AddApplicationServices(builder.Configuration);
@@ -161,7 +161,7 @@ public class Program
             return 1;
         }
 
-        builder.Services.AddDbContext<SkinHolderDbContext>(options => options.UseMySQL(connectionString));
+        builder.Services.AddDbContext<SkinHolderDbContext>(options => options.UseNpgsql(connectionString));
         builder.Services.AddCatalogImportServices();
 
         using var host = builder.Build();

@@ -1,4 +1,4 @@
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.Tests.Auth;
 using System.Net;
 
@@ -26,7 +26,7 @@ public class LogIntegrationTests
         Assert.True(await AuthTestHost.ReadAsync<bool>(response));
         var storedUserId = await host.LogScalarAsync(
             "SELECT userid FROM logger WHERE logdescription = @description AND logtypeid = 1 AND logplaceid = 2",
-            new MySqlParameter("@description", description));
+            new NpgsqlParameter("@description", description));
         Assert.Equal(await host.UserIdAsync(AuthTestHost.Username), Assert.IsType<int>(storedUserId));
     }
 
@@ -47,6 +47,7 @@ public class LogIntegrationTests
     [InlineData(" ", 1, 2)]
     [InlineData("Diagnostic message", 0, 2)]
     [InlineData("Diagnostic message", 1, 4)]
+    [InlineData("Diagnostic\0message", 1, 2)]
     public async Task AddLog_InvalidFieldsReturnValidationProblem(string logDescription, int logTypeId, int logPlaceId)
     {
         await using var host = await AuthTestHost.CreateAsync();
@@ -57,5 +58,6 @@ public class LogIntegrationTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(0L, await host.LogScalarAsync("SELECT COUNT(*) FROM logger"));
     }
 }

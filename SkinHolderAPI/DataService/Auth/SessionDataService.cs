@@ -32,24 +32,26 @@ public class SessionDataService(SkinHolderDbContext context) : ISessionDataServi
 
     public async Task<bool> TryRotateAsync(Session session, byte[] presentedHash, byte[] nextHash, DateTime now,
         DateTime expiresAt, string ipAddress, string? userAgent, CancellationToken cancellationToken) =>
-        await context.Database.ExecuteSqlAsync($"""
-            UPDATE sessions
-            SET refreshtokenhash = {nextHash}, lastusedat = {now}, expiresat = {expiresAt},
-                ipaddress = {ipAddress}, useragent = {userAgent}
-            WHERE sessionid = {session.Sessionid} AND refreshtokenhash = {presentedHash}
-                AND revokedat IS NULL AND expiresat > {now}
-            """, cancellationToken) == 1;
+        await context.Sessions
+            .Where(current => current.Sessionid == session.Sessionid && current.Refreshtokenhash == presentedHash &&
+                current.Revokedat == null && current.Expiresat > now)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(current => current.Refreshtokenhash, nextHash)
+                .SetProperty(current => current.Lastusedat, now)
+                .SetProperty(current => current.Expiresat, expiresAt)
+                .SetProperty(current => current.Ipaddress, ipAddress)
+                .SetProperty(current => current.Useragent, userAgent), cancellationToken) == 1;
 
     public async Task<bool> TryRevokeAsync(int userId, Guid sessionId, DateTime now, string reason, CancellationToken cancellationToken) =>
         await RevokeAsync(ActiveSessions(userId, now).Where(session => session.Publicid == sessionId),
             now, reason, cancellationToken) == 1;
 
     public Task LogoutAsync(Session session, byte[] presentedHash, DateTime now, CancellationToken cancellationToken) =>
-        context.Database.ExecuteSqlAsync($"""
-            UPDATE sessions
-            SET revokedat = {now}, revokereason = IF(refreshtokenhash = {presentedHash}, 'logout', 'token_reuse')
-            WHERE sessionid = {session.Sessionid} AND revokedat IS NULL
-            """, cancellationToken);
+        context.Sessions.Where(current => current.Sessionid == session.Sessionid && current.Revokedat == null)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(current => current.Revokedat, now)
+                .SetProperty(current => current.Revokereason,
+                    current => current.Refreshtokenhash == presentedHash ? "logout" : "token_reuse"), cancellationToken);
 
     public Task RevokeAllAsync(int userId, Guid? exceptSessionId, DateTime now, string reason, CancellationToken cancellationToken,
         bool onlyActive = false)

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.Application;
 using SkinHolderAPI.Application.Catalog;
 using SkinHolderAPI.DataService.Catalog;
@@ -34,7 +34,7 @@ public class CatalogImportTests
         await using var host = await AuthTestHost.CreateAsync();
         await host.ExecuteAsync(
             "INSERT INTO items (markethashname) VALUES (@name);",
-            new MySqlParameter("@name", "Existing Item | Untouched"));
+            new NpgsqlParameter("@name", "Existing Item | Untouched"));
 
         using var tempFile = await TempJsonFile.CreateAsync(content, CancellationToken);
         var handler = new StubHttpHandler((_, _) => throw new InvalidOperationException("No debería consultar CSFloat."));
@@ -60,10 +60,10 @@ public class CatalogImportTests
         await using var host = await AuthTestHost.CreateAsync();
         await host.ExecuteAsync(
             "INSERT INTO items (markethashname) VALUES (@name);",
-            new MySqlParameter("@name", "Legacy Keep | Factory New"));
+            new NpgsqlParameter("@name", "Legacy Keep | Factory New"));
         var existingId = Convert.ToInt32(await host.ScalarAsync(
             "SELECT itemid FROM items WHERE markethashname = @name;",
-            new MySqlParameter("@name", "Legacy Keep | Factory New")));
+            new NpgsqlParameter("@name", "Legacy Keep | Factory New")));
 
         var overLengthName = new string('x', 301);
         var primaryJson = $$"""
@@ -77,11 +77,13 @@ public class CatalogImportTests
             },
             "Item ' OR 1=1; DROP TABLE items; --": {},
             "Item \\ backslash % percent _ underscore": {},
+            "Item $$ dollar $tag$ quoting": {},
             "  Trimmed Name  ": {},
             "   ": {},
             "{{overLengthName}}": {},
             "Bad\u0007Control": {},
             "Bad\nNewline": {},
+            "Bad\u0000Null": {},
             "Bad\u0092Mojibake": {},
             "BadNonObject": 123,
             "BadDoublespaceNum": { "doublespace_name": 42 },
@@ -119,21 +121,21 @@ public class CatalogImportTests
 
         var firstRun = await logic.ImportAsync(tempFile.Path, cancellationToken: CancellationToken);
 
-        Assert.Equal(15, firstRun.PrimaryEntriesRead);
+        Assert.Equal(17, firstRun.PrimaryEntriesRead);
         Assert.Equal(5, firstRun.ComplementaryEntriesRead);
         Assert.Equal(1, firstRun.ComplementaryAdded);
-        Assert.Equal(8, firstRun.UniqueValidNames);
-        Assert.Equal(8, firstRun.Inserted);
+        Assert.Equal(9, firstRun.UniqueValidNames);
+        Assert.Equal(9, firstRun.Inserted);
         Assert.Equal(0, firstRun.AlreadyExisting);
         Assert.Null(firstRun.ComplementaryWarning);
         Assert.Equal(1, firstRun.DiscardedByReason[CatalogDiscardReason.Empty]);
         Assert.Equal(1, firstRun.DiscardedByReason[CatalogDiscardReason.TooLong]);
-        Assert.Equal(4, firstRun.DiscardedByReason[CatalogDiscardReason.ControlCharacter]);
+        Assert.Equal(5, firstRun.DiscardedByReason[CatalogDiscardReason.ControlCharacter]);
         Assert.Equal(5, firstRun.DiscardedByReason[CatalogDiscardReason.NonText]);
         Assert.Equal(1, handler.RequestCount);
 
         var storedItems = await context.Items.AsNoTracking().ToListAsync(CancellationToken);
-        Assert.Equal(9, storedItems.Count);
+        Assert.Equal(10, storedItems.Count);
         Assert.Equal(existingId, storedItems.Single(item => item.Markethashname == "Legacy Keep | Factory New").Itemid);
 
         var storedNames = new HashSet<string>(storedItems.Select(item => item.Markethashname), StringComparer.Ordinal);
@@ -144,18 +146,19 @@ public class CatalogImportTests
         Assert.DoesNotContain("Sticker | Ninjas in Pyjamas | Katowice 2015", storedNames);
         Assert.Contains("Item ' OR 1=1; DROP TABLE items; --", storedNames);
         Assert.Contains(@"Item \ backslash % percent _ underscore", storedNames);
+        Assert.Contains("Item $$ dollar $tag$ quoting", storedNames);
         Assert.Contains("Trimmed Name", storedNames);
         Assert.Contains("Souvenir M4A1-S | New Drop (Factory New)", storedNames);
 
         var secondRun = await logic.ImportAsync(tempFile.Path, cancellationToken: CancellationToken);
 
         Assert.Equal(0, secondRun.Inserted);
-        Assert.Equal(8, secondRun.AlreadyExisting);
+        Assert.Equal(9, secondRun.AlreadyExisting);
         Assert.Equal(2, handler.RequestCount);
-        Assert.Equal(9L, Convert.ToInt64(await host.ScalarAsync("SELECT COUNT(*) FROM items;")));
+        Assert.Equal(10L, Convert.ToInt64(await host.ScalarAsync("SELECT COUNT(*) FROM items;")));
         Assert.Equal(existingId, Convert.ToInt32(await host.ScalarAsync(
             "SELECT itemid FROM items WHERE markethashname = @name;",
-            new MySqlParameter("@name", "Legacy Keep | Factory New"))));
+            new NpgsqlParameter("@name", "Legacy Keep | Factory New"))));
     }
 
     [Theory]
@@ -248,7 +251,7 @@ public class CatalogImportTests
         var baseUrl = server.Urls.Single();
 
         var services = new ServiceCollection();
-        services.AddDbContext<SkinHolderDbContext>(options => options.UseMySQL(host.ConnectionString));
+        services.AddDbContext<SkinHolderDbContext>(options => options.UseNpgsql(host.ConnectionString));
         services.AddCatalogImportServices();
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
@@ -316,7 +319,7 @@ public class CatalogImportTests
     }
 
     private static SkinHolderDbContext CreateContext(AuthTestHost host) =>
-        new(new DbContextOptionsBuilder<SkinHolderDbContext>().UseMySQL(host.ConnectionString).Options);
+        new(new DbContextOptionsBuilder<SkinHolderDbContext>().UseNpgsql(host.ConnectionString).Options);
 
     private sealed class TempJsonFile : IDisposable
     {

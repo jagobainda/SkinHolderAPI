@@ -1,4 +1,4 @@
-using MySql.Data.MySqlClient;
+using Npgsql;
 using SkinHolderAPI.Tests.Auth;
 using System.Net;
 
@@ -46,14 +46,14 @@ public class PortfolioOwnershipTests
 
         Assert.Equal("3|2.15", Assert.IsType<string>(await host.ScalarAsync(
             "SELECT CONCAT_WS('|', cantidad, preciomediocompra) FROM useritems WHERE useritemid = @id AND userid = @userId",
-            new MySqlParameter("@id", position), new MySqlParameter("@userId", ownerId))));
+            new NpgsqlParameter("@id", position), new NpgsqlParameter("@userId", ownerId))));
         Assert.Equal(1L, await host.CountAsync("registros"));
         Assert.Equal("3|2.15|3.10|null|null", await host.PrecioRowAsync(registroId, chroma));
 
         using var ownPosition = await other.PostAsJsonAsync("/UserItems", new { itemId = chroma, cantidad = 1, userId = ownerId }, CancellationToken);
         var ownPositionId = (await ownPosition.ReadJsonAsync(HttpStatusCode.Created)).GetProperty("userItemId").GetInt64();
         Assert.Equal(otherUserId, Assert.IsType<int>(await host.ScalarAsync("SELECT userid FROM useritems WHERE useritemid = @id",
-            new MySqlParameter("@id", ownPositionId))));
+            new NpgsqlParameter("@id", ownPositionId))));
         using var ownerPositions = await owner.GetAsync("/UserItems", CancellationToken);
         var ownerPosition = Assert.Single((await ownerPositions.ReadJsonAsync(HttpStatusCode.OK)).EnumerateArray());
         Assert.Equal(position, ownerPosition.GetProperty("userItemId").GetInt64());
