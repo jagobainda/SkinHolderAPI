@@ -68,7 +68,7 @@ El histórico de inicios de sesión está sujeto a la política de retención de
 
 - **Steam.** El precio guardado representa lo pagado por el comprador. Por defecto, al neto del vendedor se le suma el 5 % de Steam con mínimo 0,01 por unidad y el 10 % de CS2 sobre el mismo neto. El modelo no aplica un mínimo adicional del juego ni reproduce redondeos por moneda. [FAQ de Steam Community Market](https://help.steampowered.com/en/faqs/view/61F0-72B7-9A18-C70B).
 - **CSFloat.** El valor por defecto aplica un 2 % al vendedor sobre el precio bruto. No incluye costes de retirada. El porcentaje no está confirmado en fuente primaria. [Ficha de CSFloat en SteamDB](https://steamdb.com/en/markets/csfloat), [ficha de CSFloat en CSDB](https://csdb.gg/trading-site/csfloat/).
-- **Buff.** El valor por defecto aplica un 2,5 % al vendedor sobre el precio bruto. El porcentaje no está confirmado en una fuente primaria.
+- **Buff.** El valor por defecto aplica un 2,5 % al vendedor sobre el precio bruto.
 
 | Clave | Valor por defecto | Rango válido |
 | --- | ---: | --- |
