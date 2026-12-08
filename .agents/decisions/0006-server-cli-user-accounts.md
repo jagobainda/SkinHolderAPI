@@ -16,7 +16,7 @@ passwords reset by the operator, without widening the HTTP attack surface.
 - There is no HTTP endpoint to register or administer users. Accounts are
   created and reset only with the `create-user` and `set-password` modes of
   [Program.cs](../../SkinHolderAPI/Program.cs), run on the server with its
-  configuration ([deployment.md](../deployment.md#creating-the-first-user)).
+  configuration. The deployment guide is kept outside the repository.
 - The password is read only from standard input or a terminal without echo,
   never from an argument or environment variable, which other processes and
   shell history can expose.

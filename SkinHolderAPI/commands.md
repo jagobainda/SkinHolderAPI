@@ -65,7 +65,7 @@ Run from the repository root in PowerShell. The cluster lives outside the reposi
 
 # Import item catalog locally
 
-Run from the repository root after configuring `ConnectionStrings:DefaultConnection` in user-secrets (see [deployment.md](../.agents/deployment.md) for server usage and options):
+Run from the repository root after configuring `ConnectionStrings:DefaultConnection` in user-secrets:
 
 ```powershell
 dotnet run --project SkinHolderAPI -- import-catalog
@@ -90,7 +90,7 @@ Remove-Variable password
 
 For non-ASCII passwords, run `$OutputEncoding = [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)` before the pipe so the characters arrive intact, or use the interactive mode.
 
-Rules, messages and server usage: [deployment.md](../.agents/deployment.md#creating-the-first-user).
+Password rules: [auth contract](docs/auth.md#contraseñas). Server usage is described in the deployment guide, which is kept outside the repository.
 
 # Configuración local de autenticación
 

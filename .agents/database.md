@@ -18,7 +18,7 @@ There are two databases with one `DbContext` each, in
   retention runs in `LogCleanupService`, not in a stored procedure.
 - `items` is populated with the `import-catalog` CLI mode, not a
   static SQL insert file, and `users` with the `create-user` and
-  `set-password` modes; see [deployment.md](deployment.md).
+  `set-password` modes. The deployment guide is kept outside the repository.
 
 ## Changing the schema
 

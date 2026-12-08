@@ -31,7 +31,7 @@ Details: [.agents/general.md](.agents/general.md).
 | Writing C# or project files | [.agents/code-style.md](.agents/code-style.md) |
 | Changing behavior or tests | [.agents/testing.md](.agents/testing.md) |
 | Building or validating changes, changing CI | [.agents/build-and-validation.md](.agents/build-and-validation.md) |
-| Deploying, creating the databases or populating the item catalog | [.agents/deployment.md](.agents/deployment.md) |
+| Deploying, creating the databases or populating the item catalog | Kept outside the repository |
 | Changing documentation, agent instructions or recording a decision | [.agents/documentation.md](.agents/documentation.md) |
 
 ## Product references

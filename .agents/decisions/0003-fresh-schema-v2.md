@@ -66,6 +66,5 @@ Start v2 on a fresh MySQL database without migrating existing data:
 - Future schema changes add new numbered scripts under
   [Migrations/](../../SkinHolderAPI/Utils/Migrations/) starting from the v2
   baseline.
-- `items` must be populated with `import-catalog` after creating the databases;
-  see [deployment.md](../deployment.md).
+- `items` must be populated with `import-catalog` after creating the databases.
 - No zero-to-null price coercion remains anywhere in the API or `/stats`.
