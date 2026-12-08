@@ -7,10 +7,12 @@ using Microsoft.OpenApi;
 using SkinHolderAPI.Application;
 using SkinHolderAPI.Application.Auth;
 using SkinHolderAPI.Application.Catalog;
+using SkinHolderAPI.Application.Users;
 using SkinHolderAPI.DataService.Contexts;
 using SkinHolderAPI.Utils;
 using System.IO.Compression;
 using System.Net;
+using System.Text;
 
 namespace SkinHolderAPI;
 
@@ -18,8 +20,12 @@ public class Program
 {
     public static async Task<int> Main(string[] args)
     {
-        if (args.Length > 0 && string.Equals(args[0], "import-catalog", StringComparison.OrdinalIgnoreCase))
+        if (IsCommand(args, "import-catalog"))
             return await RunImportCatalogAsync(args[1..]);
+        if (IsCommand(args, "create-user"))
+            return await RunUserAdminAsync(args, UserAdminRunner.CreateUserAsync);
+        if (IsCommand(args, "set-password"))
+            return await RunUserAdminAsync(args, UserAdminRunner.SetPasswordAsync);
 
         var builder = WebApplication.CreateBuilder(args);
 
@@ -139,6 +145,25 @@ public class Program
         }
 
         var primarySource = commandArgs.Length == 1 ? commandArgs[0] : null;
+        return await RunCliAsync(services => services.AddCatalogImportServices(), provider =>
+            CatalogImportRunner.RunAsync(provider.GetRequiredService<ICatalogImportLogic>(), primarySource, null, Console.Out, Console.Error));
+    }
+
+    private static async Task<int> RunUserAdminAsync(string[] args,
+        Func<IUserAdminLogic, string, TextReader, Func<string>?, TextWriter, TextWriter, CancellationToken, Task<int>> run)
+    {
+        if (args.Length != 2)
+        {
+            await Console.Error.WriteLineAsync($"Uso: dotnet SkinHolderAPI.dll {args[0].ToLowerInvariant()} <usuario>");
+            return 1;
+        }
+
+        return await RunCliAsync(services => services.AddUserAdminServices(), provider => run(provider.GetRequiredService<IUserAdminLogic>(),
+            args[1], Console.In, Console.IsInputRedirected ? null : ReadHiddenLine, Console.Out, Console.Error, CancellationToken.None));
+    }
+
+    private static async Task<int> RunCliAsync(Action<IServiceCollection> addServices, Func<IServiceProvider, Task<int>> run)
+    {
         var environmentName = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT")
             ?? Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
         var currentDirectory = Directory.GetCurrentDirectory();
@@ -162,11 +187,27 @@ public class Program
         }
 
         builder.Services.AddDbContext<SkinHolderDbContext>(options => options.UseNpgsql(connectionString));
-        builder.Services.AddCatalogImportServices();
+        addServices(builder.Services);
 
         using var host = builder.Build();
         await using var scope = host.Services.CreateAsyncScope();
-        var logic = scope.ServiceProvider.GetRequiredService<ICatalogImportLogic>();
-        return await CatalogImportRunner.RunAsync(logic, primarySource, null, Console.Out, Console.Error);
+        return await run(scope.ServiceProvider);
     }
+
+    private static string ReadHiddenLine()
+    {
+        var line = new StringBuilder();
+        for (var key = Console.ReadKey(intercept: true); key.Key != ConsoleKey.Enter; key = Console.ReadKey(intercept: true))
+        {
+            if (key.Key == ConsoleKey.Backspace && line.Length > 0)
+                line.Length--;
+            else if (!char.IsControl(key.KeyChar))
+                line.Append(key.KeyChar);
+        }
+
+        return line.ToString();
+    }
+
+    private static bool IsCommand(string[] args, string command) =>
+        args.Length > 0 && string.Equals(args[0], command, StringComparison.OrdinalIgnoreCase);
 }

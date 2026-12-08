@@ -71,6 +71,27 @@ Run from the repository root after configuring `ConnectionStrings:DefaultConnect
 dotnet run --project SkinHolderAPI -- import-catalog
 ```
 
+# Create a user or reset a password locally
+
+Run from the repository root with the same configuration. Without redirected input, the command prompts twice for the password without echo:
+
+```powershell
+dotnet run --project SkinHolderAPI -- create-user <username>
+dotnet run --project SkinHolderAPI -- set-password <username>
+```
+
+To pass the password through standard input instead, read it masked so that it never reaches the command line or the history; only the first line is read and a leading UTF-8 BOM is ignored:
+
+```powershell
+$password = Read-Host -MaskInput 'Password'
+$password | dotnet run --project SkinHolderAPI -- create-user <username>
+Remove-Variable password
+```
+
+For non-ASCII passwords, run `$OutputEncoding = [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)` before the pipe so the characters arrive intact, or use the interactive mode.
+
+Rules, messages and server usage: [deployment.md](../.agents/deployment.md#creating-the-first-user).
+
 # Configuración local de autenticación
 
 Ejecuta estos comandos desde la raíz del repositorio con los valores de tu entorno local.

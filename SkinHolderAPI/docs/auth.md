@@ -1,4 +1,6 @@
-# Contrato de autenticación SkinHolder v1.4
+# Contrato de autenticación SkinHolder v1.5
+
+**Cambios v1.5** — Alta y restablecimiento de cuentas solo con los modos CLI `create-user` y `set-password` del servidor, sin endpoints nuevos. `set-password` revoca todas las sesiones con el motivo `password_reset` y borra la fila de bloqueo. Las reglas HTTP no cambian.
 
 **Cambios v1.4** — Política `sessions` (`RateLimiting:Sessions`, 10/60 s por usuario autenticado) en `DELETE /auth/sessions/{id}` y `POST /auth/logout-all`, con contador independiente del global y de `sensitive`. `GET /auth/sessions` sigue solo con el límite global.
 
@@ -6,7 +8,7 @@
 
 **Cambios v1.2** — Particiones IPv6 `/64`, concurrencia de login, bloqueo compartido con `UserSettings`, revocación en login solo con contraseña correcta, caché negativa de sesiones, limpieza al arrancar y requisitos de despliegue.
 
-**Estado: congelado (v1.4, 2026-12-04).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
+**Estado: congelado (v1.5, 2026-12-08).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
 
 ## Objetivo y amenazas
 
@@ -68,6 +70,7 @@ En el login se crea una fila por sesión y se fija `absoluteexpiresat = now + Ab
 | `logout_all` | Revoca todas las sesiones del usuario, incluida la actual. |
 | `session_deleted` | Revoca la sesión propia indicada por su ID público. |
 | `password_changed` | Revoca las demás sesiones del usuario y conserva la actual. |
+| `password_reset` | La CLI `set-password` revoca todas las sesiones no revocadas del usuario sin conservar ninguna. El refresh falla de inmediato. La CLI no invalida la caché de la API en marcha, así que un access token puede seguir siendo válido hasta 30 s. |
 | `token_reuse` | Revoca la sesión activa si el refresh falla por reutilización o la sesión identificada en logout si el secreto enviado difiere del vigente. |
 | `account_deleted` | El borrado es lógico en `users` (`isactive=false`), elimina físicamente todas las sesiones del usuario e invalida su caché. |
 | `user_disabled` | La API revoca las sesiones activas de un usuario inactivo o baneado al verificar correctamente su contraseña en login, durante un refresh o al validar una sesión. El login con contraseña incorrecta devuelve el error genérico y solo actualiza el contador común de fallos. |
@@ -218,7 +221,7 @@ Los errores con `code` usan ProblemDetails o `ValidationProblemDetails` para `va
 
 Si el usuario no existe, la API verifica un hash ficticio precomputado con los mismos parámetros. El `401 invalid_credentials` es genérico también para contraseña errónea y cuentas inactivas o baneadas.
 
-La nueva contraseña debe tener entre 15 y 128 unidades UTF-16 (`string.Length`), sin reglas de composición, y ser distinta de la actual. El login admite de 1 a 128 unidades UTF-16. El cambio exige la contraseña actual y escribe un hash directo. El borrado de cuenta también exige la contraseña actual. La lista de contraseñas comprometidas de NIST queda como mejora futura, fuera del alcance de esta versión. [NIST SP 800-63B-4](https://csrc.nist.gov/pubs/sp/800/63/b/4/final) · [OWASP Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html).
+La nueva contraseña debe tener entre 15 y 128 unidades UTF-16 (`string.Length`), sin reglas de composición, y ser distinta de la actual. El login admite de 1 a 128 unidades UTF-16. El cambio exige la contraseña actual y escribe un hash directo. El borrado de cuenta también exige la contraseña actual. Las cuentas se crean y se restablecen solo con los modos CLI `create-user` y `set-password` del servidor, con el mismo hash y la misma longitud de 15 a 128 unidades UTF-16. `set-password` no exige contraseña actual ni que la nueva sea distinta y no reactiva cuentas inactivas o baneadas. La lista de contraseñas comprometidas de NIST queda como mejora futura, fuera del alcance de esta versión. [NIST SP 800-63B-4](https://csrc.nist.gov/pubs/sp/800/63/b/4/final) · [OWASP Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html).
 
 ## Protección contra abuso
 
@@ -241,7 +244,7 @@ En Development se usan las claves públicas de prueba indicadas en [Configuraci�
 
 ### Bloqueo progresivo por cuenta
 
-En login se aplica a todos los clientes, incluso si la cuenta no existe. La clave persistida es el `username` normalizado con `Trim()` y `ToLowerInvariant()`. `PUT /UserSettings/password` y `DELETE /UserSettings/account` usan la misma fila, con el nombre del usuario autenticado. `401 invalid_credentials` en login y `400 invalid_current_password` en `UserSettings` cuentan como fallos, incluido el que activa el bloqueo. Los intentos posteriores durante el bloqueo devuelven `429 locked_out` con `Retry-After`, sin verificar la contraseña ni alargar el bloqueo vigente. Un login, cambio de contraseña o borrado de cuenta exitoso borra la fila.
+En login se aplica a todos los clientes, incluso si la cuenta no existe. La clave persistida es el `username` normalizado con `Trim()` y `ToLowerInvariant()`. `PUT /UserSettings/password` y `DELETE /UserSettings/account` usan la misma fila, con el nombre del usuario autenticado. `401 invalid_credentials` en login y `400 invalid_current_password` en `UserSettings` cuentan como fallos, incluido el que activa el bloqueo. Los intentos posteriores durante el bloqueo devuelven `429 locked_out` con `Retry-After`, sin verificar la contraseña ni alargar el bloqueo vigente. Un login, cambio de contraseña o borrado de cuenta exitoso borra la fila, igual que la CLI `set-password` con el nombre almacenado.
 
 Con `FreeAttempts=5`, si el fallo deja el contador consecutivo en `N ≥ 5`, fija `lockeduntil = now + min(BaseMinutes × 2^(N−5), MaxMinutes)` con la duración en minutos.
 

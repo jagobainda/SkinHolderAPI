@@ -176,6 +176,56 @@ Importación de catálogo completada.
 
 Exit code `0` means the write succeeded (including when `0` new rows were inserted). Exit code `1` means the primary source was rejected or unreachable, the database write failed, `ConnectionStrings:DefaultConnection` is missing or more than one argument was given; the reason is printed to standard error (`Error al importar el catálogo: ...`, `Error: ConnectionStrings:DefaultConnection no está configurada.` or the usage line) and nothing is written.
 
+## Creating the first user
+
+There is no HTTP endpoint to register or manage users ([ADR 0006](decisions/0006-server-cli-user-accounts.md)). Accounts are created with another built-in CLI mode that, like `import-catalog`, reads `ConnectionStrings:DefaultConnection` and exits without starting the web server:
+
+```bash
+dotnet SkinHolderAPI.dll create-user <username>
+```
+
+The password is never accepted as an argument or environment variable. It is read from standard input, so run the mode with the service configuration through `systemd-run` (the alternatives in [Running safely with the server's configuration](#running-safely-with-the-servers-configuration) also apply) in one of these ways:
+
+1. **Piped standard input:** read the password silently into a shell variable that is not exported, pipe it with the `printf` builtin (it never appears in `ps` or the shell history) and remove the variable. Only the first line is read, without confirmation, and a leading UTF-8 BOM is ignored.
+
+```bash
+IFS= read -rs -p "Password: " PASSWORD && echo
+printf '%s\n' "$PASSWORD" | sudo systemd-run --wait --pipe --collect \
+    -p User=skinholderapi \
+    -p WorkingDirectory=/opt/skinholderapi/current \
+    -p EnvironmentFile=/etc/skinholderapi/api.env \
+    /usr/bin/dotnet /opt/skinholderapi/current/SkinHolderAPI.dll create-user <username>
+unset PASSWORD
+```
+
+2. **Interactive terminal:** with `--pty` instead of `--pipe`, the command prompts twice without echo (`Contraseña: ` and `Repite la contraseña: `) and fails if both entries differ.
+
+```bash
+sudo systemd-run --wait --pty --collect \
+    -p User=skinholderapi \
+    -p WorkingDirectory=/opt/skinholderapi/current \
+    -p EnvironmentFile=/etc/skinholderapi/api.env \
+    /usr/bin/dotnet /opt/skinholderapi/current/SkinHolderAPI.dll create-user <username>
+```
+
+Rules:
+
+- The username is trimmed and must then have 1 to 30 characters without control characters. Names are unique ignoring case and accents (`ci_ai` collation).
+- The password must have 15 to 128 UTF-16 code units and is hashed like the passwords changed through the API ([auth contract](../SkinHolderAPI/docs/auth.md#contraseñas)).
+- The account is created active and not banned.
+
+Exit code `0` means the account was written and prints `Usuario <username> creado con id <id>.` to standard output. Exit code `1` means nothing was written and the reason is printed to standard error: the usage line when the number of arguments is not exactly one (checked before the configuration), the missing connection string, an invalid username or password, no password received, mismatched entries, `Error: ya existe un usuario con ese nombre.` or `Error al crear el usuario: ...`.
+
+## Resetting a password
+
+Run either variant of [Creating the first user](#creating-the-first-user) with `set-password <username>` instead of `create-user <username>`. The same username and password rules apply; the user is looked up ignoring case and accents, and the new password may equal the current one. In one transaction the command:
+
+- replaces the password hash;
+- revokes all of the user's unrevoked sessions, including expired ones, with reason `password_reset`, so their refresh tokens fail immediately, while an access token can stay valid for up to 30 seconds because the running API caches session checks;
+- deletes the user's login lockout row.
+
+It does not reactivate inactive or banned accounts. Exit code `0` prints `Contraseña de <username> restablecida y sesiones revocadas.`; exit code `1` means nothing was written, with the same reasons as `create-user` except that a missing user prints `Error: no existe ningún usuario con ese nombre.` and other failures `Error al restablecer la contraseña: ...`.
+
 ## Verifying the catalog
 
 Check the total row count and verify case sensitivity (`C` collation) and double-space preservation (`doublespace_name`). The source key `Sticker | niko | Paris 2023` carries `doublespace_name` `Sticker | niko  | Paris 2023` (two spaces before the second `|`), so that is the stored name. Run the queries in `sudo -u postgres psql -d skinholderdb`:
