@@ -17,7 +17,8 @@ There are two databases with one `DbContext` each, in
   is `INTEGER NULL` with no foreign key; there is no `users` table). Log
   retention runs in `LogCleanupService`, not in a stored procedure.
 - `items` is populated with the `import-catalog` CLI mode, not a
-  static SQL insert file; see [deployment.md](deployment.md).
+  static SQL insert file, and `users` with the `create-user` and
+  `set-password` modes. The deployment guide is kept outside the repository.
 
 ## Changing the schema
 

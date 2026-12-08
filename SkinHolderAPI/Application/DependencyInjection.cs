@@ -88,4 +88,16 @@ public static class DependencyInjection
 
         return services;
     }
+
+    public static IServiceCollection AddUserAdminServices(this IServiceCollection services)
+    {
+        services.AddScoped<IUserDataService, UserDataService>();
+        services.AddScoped<ISessionDataService, SessionDataService>();
+        services.AddScoped<ILoginLockoutDataService, LoginLockoutDataService>();
+        services.AddScoped<IUserAdminLogic, UserAdminLogic>();
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<PasswordLogic>();
+
+        return services;
+    }
 }

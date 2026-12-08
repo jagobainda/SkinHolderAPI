@@ -51,8 +51,8 @@ so changing the engine costs little now.
   `REPEATABLE READ`, without impact: the transactions read once before writing
   or lock with `FOR UPDATE`.
 - Deployment uses least-privilege roles: an owner without login applies the
-  scripts and the API role only reads and writes data; see
-  [deployment.md](../deployment.md).
+  scripts and the API role only reads and writes data. The deployment guide is
+  kept outside the repository.
 - Integration tests need a loopback PostgreSQL; see
   [testing.md](../testing.md).
 - A first login failure takes up to three round trips (`UPDATE`, existence
