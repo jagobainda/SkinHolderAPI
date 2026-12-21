@@ -2,7 +2,7 @@ namespace SkinHolderAPI.Application.Auth;
 
 public class AuthOptions
 {
-    private static readonly string[] RequiredClients = ["web", "desktop", "android"];
+    private static readonly string[] RequiredClients = ["web", "desktop", "android", "cli"];
 
     public Dictionary<string, ClientSessionOptions> Clients { get; set; } = [];
 

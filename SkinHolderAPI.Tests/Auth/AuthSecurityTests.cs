@@ -248,7 +248,7 @@ public partial class AuthIntegrationTests
     [Theory]
     [InlineData("desktop")]
     [InlineData("android")]
-    public async Task ChangePassword_NativeSessionSkipsTurnstile(string clientType)
+    public async Task ChangePassword_DesktopAndAndroidSessionsSkipTurnstile(string clientType)
     {
         await using var host = await AuthTestHost.CreateAsync(TurnstileSettings(), turnstileHandler: () => new RejectTurnstileHandler());
         using var client = host.CreateClient();
@@ -263,6 +263,18 @@ public partial class AuthIntegrationTests
         using var changed = await ChangePasswordAsync(client, session.AccessToken, AuthTestHost.Password, null);
 
         Assert.Equal(HttpStatusCode.NoContent, changed.StatusCode);
+    }
+
+    [Fact]
+    public async Task ChangePassword_CliSessionRequiresTurnstile()
+    {
+        await using var host = await AuthTestHost.CreateAsync(TurnstileSettings(), turnstileHandler: () => new RejectTurnstileHandler());
+        using var client = host.CreateClient();
+        var session = await LoginAsync(client, clientType: "cli");
+
+        using var response = await ChangePasswordAsync(client, session.AccessToken, AuthTestHost.Password, null);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "turnstile_required");
     }
 
     [Fact]

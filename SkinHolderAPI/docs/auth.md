@@ -1,4 +1,6 @@
-# Contrato de autenticación SkinHolder v1.5
+# Contrato de autenticación SkinHolder v1.6
+
+**Cambios v1.6** — SkinHolderCLI usa `client=cli` con 30 días de inactividad y 365 días de caducidad absoluta. Turnstile se exige al cambiar la contraseña desde una sesión `cli`. [ADR 0007](../../.agents/decisions/0007-cli-client-sessions.md).
 
 **Cambios v1.5** — Alta y restablecimiento de cuentas solo con los modos CLI `create-user` y `set-password` del servidor, sin endpoints nuevos. `set-password` revoca todas las sesiones con el motivo `password_reset` y borra la fila de bloqueo. Las reglas HTTP no cambian.
 
@@ -8,7 +10,7 @@
 
 **Cambios v1.2** — Particiones IPv6 `/64`, concurrencia de login, bloqueo compartido con `UserSettings`, revocación en login solo con contraseña correcta, caché negativa de sesiones, limpieza al arrancar y requisitos de despliegue.
 
-**Estado: congelado (v1.5, 2026-12-08).** Contrato de la API para Desktop (WPF), Android y la futura web Astro. La web se describe para su implementación posterior.
+**Estado congelado (v1.6, 2026-12-21).** Contrato de la API para Desktop (WPF), Android, Web (Astro) y SkinHolderCLI.
 
 ## Objetivo y amenazas
 
@@ -34,7 +36,7 @@ JWT firmado con HS256. La API emite mediante `JsonWebTokenHandler.CreateToken(Se
 | `name` | Nombre de usuario. |
 | `sid` | GUID público de sesión. Coincide con `sessionId` en el JSON y con `{id}` en `/auth/sessions/{id}`. |
 | `jti` | GUID del JWT. |
-| `client` | `web`, `desktop` o `android`. |
+| `client` | `web`, `desktop`, `android` o `cli`. |
 | `iat` / `exp` | Instantes de emisión y expiración del JWT. |
 | `iss` / `aud` | Emisor y audiencia de `Jwt:Issuer` y `Jwt:Audience`. |
 
@@ -61,6 +63,7 @@ En el login se crea una fila por sesión y se fija `absoluteexpiresat = now + Ab
 | Web, inactividad / caducidad absoluta | 7 / 30 días |
 | Desktop, inactividad / caducidad absoluta | 30 / 180 días |
 | Android, inactividad / caducidad absoluta | 30 / 180 días |
+| CLI, inactividad / caducidad absoluta | 30 / 365 días |
 | Renovación anticipada en Astro | Cuando faltan menos de 60 s |
 | Limpieza de sesiones y lockouts | Al arrancar y cada 24 h |
 
@@ -85,7 +88,7 @@ En los endpoints con Bearer se envía `Authorization: Bearer <accessToken>`. Las
 
 | Método y ruta | Auth | Política de rate limit | Petición | Respuesta y errores |
 |---|---|---|---|---|
-| `POST /auth/login` | Anónima | `login` | `username` (1..30 tras `Trim`), `password` (1..128), `client`. `deviceName` opcional (≤100 caracteres). `turnstileToken` obligatorio para `web` (≤2048 caracteres). La API lo ignora para los clientes nativos. | `200` `TokenResponse`. `400` con `validation_failed`, `turnstile_required` o `turnstile_failed`. `401 invalid_credentials`. `429` con `locked_out` o `rate_limited`. `503 turnstile_unavailable`. |
+| `POST /auth/login` | Anónima | `login` | `username` (1..30 tras `Trim`), `password` (1..128), `client` (`web`, `desktop`, `android` o `cli`, en minúsculas). `deviceName` opcional (≤100 caracteres). `turnstileToken` obligatorio para `web` (≤2048 caracteres). La API lo ignora para los clientes nativos. | `200` `TokenResponse`. `400` con `validation_failed`, `turnstile_required` o `turnstile_failed`. `401 invalid_credentials`. `429` con `locked_out` o `rate_limited`. `503 turnstile_unavailable`. |
 | `POST /auth/refresh` | Anónima | `refresh` | `refreshToken`. | `200` `TokenResponse` con el mismo `sessionId`. `400 validation_failed`. `401 invalid_refresh_token` para token inválido, caducado, revocado o reutilizado, o usuario inactivo o baneado. `429 rate_limited`. |
 | `POST /auth/logout` | Anónima | `refresh` | `refreshToken` completo. | `204` idempotente. `400 validation_failed`. `429 rate_limited`. |
 | `POST /auth/logout-all` | Bearer | `sessions` | Sin cuerpo. | `204` tras revocar todas las sesiones. `401` por autenticación y `429 rate_limited`. |
@@ -100,7 +103,7 @@ En los endpoints con Bearer se envía `Authorization: Bearer <accessToken>`. Las
 
 ### Ejemplos JSON
 
-Login web con un token público de prueba de Turnstile. Desktop y Android envían su propio `client` y omiten `turnstileToken`.
+Login web con un token público de prueba de Turnstile. Desktop, Android y SkinHolderCLI envían su propio `client` y omiten `turnstileToken`.
 
 ```json
 {
@@ -232,7 +235,7 @@ Se verifica en dos operaciones:
 - **Login**, solo con `client=web` en el cuerpo y con la acción `login`.
 - **Cambio de contraseña**, con la acción `change_password`. El tipo de cliente sale de la claim firmada `client` del access token y nunca del cuerpo. Turnstile es obligatorio salvo que la claim sea exactamente `desktop` o `android`. Si falta o tiene otro valor, se exige. El borrado de cuenta no usa Turnstile.
 
-Se acepta explícitamente que Desktop y Android omitan Turnstile y que cualquier cliente pueda declarar un tipo nativo en el login. La claim `client` refleja ese tipo declarado, de modo que una sesión abierta como nativa también omite Turnstile al cambiar la contraseña. Mitigan este riesgo el bloqueo por cuenta, los límites por IPv4 o prefijo IPv6 `/64`, el límite compartido de concurrencia de login y el límite `sensitive`, además de que el cambio exige la contraseña actual.
+Se acepta explícitamente que cualquier cliente pueda declarar un tipo nativo en el login. La claim `client` refleja el tipo declarado. Las sesiones `desktop` y `android` tienen exención de Turnstile también al cambiar la contraseña. Las sesiones `cli` solo tienen exención en el login. Mitigan este riesgo el bloqueo por cuenta, los límites por IPv4 o prefijo IPv6 `/64`, el límite compartido de concurrencia de login y el límite `sensitive`, además de que el cambio exige la contraseña actual.
 
 El orden del login web es rate limit → Turnstile → bloqueo por cuenta → credenciales. El del cambio de contraseña es rate limit `sensitive` → validación del cuerpo → nueva contraseña distinta de la actual → Turnstile si se exige → bloqueo por cuenta → contraseña actual → cambio y revocación de las demás sesiones. Un fallo de Turnstile deja intacto el contador de la cuenta y no comprueba la contraseña.
 
@@ -334,6 +337,7 @@ CREATE TABLE IF NOT EXISTS loginlockouts (
 | `Auth:Clients:web:IdleDays` / `AbsoluteDays` | `7` / `30` | |
 | `Auth:Clients:desktop:IdleDays` / `AbsoluteDays` | `30` / `180` | |
 | `Auth:Clients:android:IdleDays` / `AbsoluteDays` | `30` / `180` | |
+| `Auth:Clients:cli:IdleDays` / `AbsoluteDays` | `30` / `365` | |
 | `Auth:Lockout:FreeAttempts` | `5`. El quinto fallo activa el primer bloqueo. | |
 | `Auth:Lockout:BaseMinutes` | `1` | |
 | `Auth:Lockout:MaxMinutes` | `15` | |
@@ -368,6 +372,8 @@ dotnet user-secrets set 'ConnectionStrings:LogConnection' 'Host=127.0.0.1;Port=5
 
 En producción se suministran `Jwt__SigningKey`, `Turnstile__SecretKey`, `ConnectionStrings__DefaultConnection` y `ConnectionStrings__LogConnection` como variables de entorno. Para otras claves jerárquicas se usa también `__` como separador, por ejemplo `Jwt__Issuer` y `Turnstile__AllowedHostnames__0`. Los secretos quedan fuera de todos los archivos versionados, incluido `appsettings.Development.json`. Se retiran `Jwt:Key`, `Jwt:ExpiresInMinutes` y `Turnstile:ExpectedAction` (`Turnstile__ExpectedAction`) del contrato.
 
+El despliegue debe incluir `cli` con sus dos plazos en `Auth:Clients` de la configuración del servidor, que se mantiene fuera del repositorio. La API valida esta entrada al arrancar.
+
 ## Guía de clientes
 
 ### Desktop (WPF)
@@ -384,6 +390,11 @@ En producción se suministran `Jwt__SigningKey`, `Turnstile__SecretKey`, `Connec
 - El logout usa `POST /auth/logout` y limpia la sesión local. Los cuerpos de login y refresh y la cabecera Bearer quedan fuera del logging HTTP. [Android Keystore y Security Crypto](https://developer.android.com/jetpack/androidx/releases/security) · [Android DataStore](https://developer.android.com/jetpack/androidx/releases/datastore).
 
 En ambos clientes, un `401` de `/auth/refresh` termina el flujo de renovación. Cada renovación exitosa sustituye las dos credenciales y actualiza el refresh persistido si procede. El cambio de contraseña conserva su sesión. Tras logout-all o borrado de cuenta, limpian la sesión local y vuelven al login.
+
+### SkinHolderCLI
+
+- Inicia sesión con `client=cli` desde el TUI y solo persiste el refresh token. El access token vive en memoria y la contraseña se usa para el login.
+- Renueva la sesión mediante `POST /auth/refresh` y sustituye el refresh guardado por el que devuelve la API. Para cerrar la sesión, envía el refresh vigente a `POST /auth/logout`. El tipo de cliente sale de la sesión creada en el login.
 
 ### Web BFF (Astro 7)
 
