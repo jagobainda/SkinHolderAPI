@@ -56,6 +56,7 @@ public partial class AuthIntegrationTests
         var session = Assert.Single(await ReadAsync<List<AuthSessionDto>>(sessions));
         Assert.Equal(initial.SessionId, session.Id);
         Assert.True(session.Current);
+        Assert.Equal(clientType, session.Client);
         Assert.Equal("Integration test", session.DeviceName);
         Assert.Equal("192.0.2.10", session.IpAddress);
         Assert.Equal("AuthTest/1.0", session.UserAgent);
