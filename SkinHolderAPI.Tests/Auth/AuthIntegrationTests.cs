@@ -18,15 +18,17 @@ public partial class AuthIntegrationTests
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
-    [Fact]
-    public async Task LoginRefreshReuseLogoutAndLogoutAll_RevokeCachedAccessTokens()
+    [Theory]
+    [InlineData("desktop", 30, 180)]
+    [InlineData("cli", 30, 365)]
+    public async Task LoginRefreshReuseLogoutAndLogoutAll_UseClientLifetimesAndRevokeCachedAccessTokens(string clientType, int idleDays, int absoluteDays)
     {
         await using var host = await AuthTestHost.CreateAsync();
         using var client = host.CreateClient();
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.10");
         client.DefaultRequestHeaders.UserAgent.ParseAdd("AuthTest/1.0");
 
-        var initial = await LoginAsync(client);
+        var initial = await LoginAsync(client, clientType: clientType);
 
         var jwt = new JsonWebTokenHandler().ReadJsonWebToken(initial.AccessToken);
         Assert.Equal("HS256", jwt.Alg);
@@ -35,7 +37,7 @@ public partial class AuthIntegrationTests
         Assert.Equal("1", jwt.Subject);
         Assert.Equal(AuthTestHost.Username, jwt.GetClaim("name").Value);
         Assert.Equal(initial.SessionId.ToString(), jwt.GetClaim("sid").Value);
-        Assert.Equal("desktop", jwt.GetClaim("client").Value);
+        Assert.Equal(clientType, jwt.GetClaim("client").Value);
         Assert.True(Guid.TryParse(jwt.Id, out _));
         Assert.Equal(TimeSpan.FromMinutes(10), jwt.ValidTo - jwt.IssuedAt);
         Assert.Equal(DateTimeKind.Utc, initial.AccessTokenExpiresAt.Kind);
@@ -45,7 +47,7 @@ public partial class AuthIntegrationTests
         var profile = await ReadAsync<AuthMeDto>(me);
         Assert.Equal(1, profile.Id);
         Assert.Equal(AuthTestHost.Username, profile.Username);
-        Assert.Equal("desktop", profile.Client);
+        Assert.Equal(clientType, profile.Client);
         Assert.Equal(initial.SessionId, profile.SessionId);
         Assert.Equal(TimeSpan.FromHours(1), profile.CreatedAt.Offset);
         Assert.Equal(16, profile.CreatedAt.Hour);
@@ -54,11 +56,16 @@ public partial class AuthIntegrationTests
         var session = Assert.Single(await ReadAsync<List<AuthSessionDto>>(sessions));
         Assert.Equal(initial.SessionId, session.Id);
         Assert.True(session.Current);
+        Assert.Equal(clientType, session.Client);
         Assert.Equal("Integration test", session.DeviceName);
         Assert.Equal("192.0.2.10", session.IpAddress);
         Assert.Equal("AuthTest/1.0", session.UserAgent);
         Assert.Equal(DateTimeKind.Utc, session.CreatedAt.Kind);
+        Assert.Equal(session.CreatedAt.AddDays(idleDays), initial.RefreshTokenExpiresAt);
+        Assert.Equal(session.CreatedAt.AddDays(absoluteDays), await host.ScalarAsync("SELECT absoluteexpiresat FROM sessions"));
 
+        var elapsed = TimeSpan.FromSeconds(5);
+        host.Clock.Advance(elapsed);
         client.DefaultRequestHeaders.Remove("X-Forwarded-For");
         client.DefaultRequestHeaders.Add("X-Forwarded-For", "192.0.2.11");
         using var refresh = await PostRefreshTokenAsync(client, "/auth/refresh", initial.RefreshToken);
@@ -66,6 +73,9 @@ public partial class AuthIntegrationTests
         Assert.Equal(initial.SessionId, rotated.SessionId);
         Assert.True(initial.RefreshToken != rotated.RefreshToken);
         Assert.True(initial.AccessToken != rotated.AccessToken);
+        Assert.Equal(initial.RefreshTokenExpiresAt.Add(elapsed), rotated.RefreshTokenExpiresAt);
+        var rotatedJwt = new JsonWebTokenHandler().ReadJsonWebToken(rotated.AccessToken);
+        Assert.Equal(clientType, rotatedJwt.GetClaim("client").Value);
         Assert.Equal("192.0.2.11", await host.ScalarAsync("SELECT ipaddress FROM sessions"));
 
         using var replay = await PostRefreshTokenAsync(client, "/auth/refresh", initial.RefreshToken);
@@ -74,15 +84,17 @@ public partial class AuthIntegrationTests
         await AssertBearerRejectedAsync(client, initial.AccessToken);
         await AssertBearerRejectedAsync(client, rotated.AccessToken);
 
-        var logout = await LoginAsync(client);
+        var logout = await LoginAsync(client, clientType: clientType);
         using var logoutResponse = await PostRefreshTokenAsync(client, "/auth/logout", logout.RefreshToken);
         Assert.Equal(HttpStatusCode.NoContent, logoutResponse.StatusCode);
         using var logoutAgain = await PostRefreshTokenAsync(client, "/auth/logout", logout.RefreshToken);
         Assert.Equal(HttpStatusCode.NoContent, logoutAgain.StatusCode);
+        using var refreshAfterLogout = await PostRefreshTokenAsync(client, "/auth/refresh", logout.RefreshToken);
+        await AssertProblemAsync(refreshAfterLogout, HttpStatusCode.Unauthorized, "invalid_refresh_token");
         await AssertBearerRejectedAsync(client, logout.AccessToken);
 
-        var first = await LoginAsync(client);
-        var second = await LoginAsync(client);
+        var first = await LoginAsync(client, clientType: clientType);
+        var second = await LoginAsync(client, clientType: clientType);
         using var logoutAll = await SendAsync(client, HttpMethod.Post, "/auth/logout-all", first.AccessToken);
         Assert.Equal(HttpStatusCode.NoContent, logoutAll.StatusCode);
         await AssertBearerRejectedAsync(client, first.AccessToken);
@@ -389,7 +401,7 @@ public partial class AuthIntegrationTests
         });
         await AssertProblemAsync(web, HttpStatusCode.BadRequest, "turnstile_required");
 
-        foreach (var clientName in new[] { "desktop", "android" })
+        foreach (var clientName in new[] { "desktop", "android", "cli" })
         {
             using var native = await SendAsync(client, HttpMethod.Post, "/auth/login", body: new
             {
@@ -410,6 +422,19 @@ public partial class AuthIntegrationTests
         Assert.NotNull(paths.GetProperty("/auth/me").GetProperty("get").GetProperty("summary").GetString());
         Assert.Equal("Cuenta temporalmente bloqueada (locked_out) o límite de peticiones alcanzado (rate_limited).",
             paths.GetProperty("/auth/login").GetProperty("post").GetProperty("responses").GetProperty("429").GetProperty("description").GetString());
+    }
+
+    [Theory]
+    [InlineData("unknown")]
+    [InlineData("CLI")]
+    public async Task Login_RejectsUnknownClientTypes(string clientType)
+    {
+        await using var host = await AuthTestHost.CreateAsync();
+        using var client = host.CreateClient();
+
+        using var response = await AttemptLoginAsync(client, AuthTestHost.Username, AuthTestHost.Password, clientType);
+
+        await AssertProblemAsync(response, HttpStatusCode.BadRequest, "validation_failed");
     }
 
     private static Task<HttpResponseMessage> PostRefreshTokenAsync(HttpClient client, string path, string refreshToken) =>

@@ -9,8 +9,8 @@ recorded there; do not duplicate them here.
   `DataService/Auth/`, `AuthController`, `UserSettingsController` or the
   `login`, `refresh`, `sensitive` and `sessions` rate limit policies.
 - A change to behavior, endpoints, claims, error `code` values or limits must
-  update the contract in the same change, and the desktop, Android and web
-  clients must be kept in sync. Call this out when handing off.
+  update the contract in the same change and keep the desktop, Android, web
+  and CLI clients in sync. Call this out when handing off.
 - Do not weaken a control to make a test pass.
 - Never log or return passwords, access tokens, refresh tokens or their hashes.
 - Signing key and Turnstile secret come from user-secrets or environment

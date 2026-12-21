@@ -65,14 +65,15 @@ internal sealed class AuthTestHost : IAsyncDisposable
         }
     }
 
-    public static async Task<TokenResponse> LoginAsync(HttpClient client, string password = Password, string username = Username)
+    public static async Task<TokenResponse> LoginAsync(HttpClient client, string password = Password, string username = Username,
+        string clientType = "desktop")
     {
-        using var response = await AttemptLoginAsync(client, username, password);
+        using var response = await AttemptLoginAsync(client, username, password, clientType);
         return await ReadAsync<TokenResponse>(response);
     }
 
-    public static Task<HttpResponseMessage> AttemptLoginAsync(HttpClient client, string username, string password) =>
-        client.PostAsJsonAsync("/auth/login", new { username, password, client = "desktop", deviceName = "Integration test" },
+    public static Task<HttpResponseMessage> AttemptLoginAsync(HttpClient client, string username, string password, string clientType = "desktop") =>
+        client.PostAsJsonAsync("/auth/login", new { username, password, client = clientType, deviceName = "Integration test" },
             TestContext.Current.CancellationToken);
 
     public static async Task<T> ReadAsync<T>(HttpResponseMessage response)

@@ -56,7 +56,7 @@ Las 10 rutas bajo `/stats` son GET y requieren autenticación. La API toma el us
 
 Cada fila de `sessions` del usuario autenticado equivale a un inicio de sesión. El rango `from`/`to` incluye las sesiones creadas en esas fechas de Madrid, incluidos ambos extremos. Las fechas persistidas en UTC se devuelven en ISO 8601 con offset de Madrid.
 
-- `sessions.byClient` agrupa por `clientType` (`web`, `desktop` o `android`) y devuelve `device: null`. `sessions.byClientAndDevice` desglosa cada cliente por `device`, que puede ser nulo cuando el cliente omitió `deviceName`.
+- `sessions.byClient` agrupa por `clientType` (`web`, `desktop`, `android` o `cli`) y devuelve `device: null`. `sessions.byClientAndDevice` desglosa cada cliente por `device`, que puede ser nulo cuando el cliente omitió `deviceName`.
 - Cada grupo devuelve `count`, `firstLoginAt`, `lastLoginAt`, `lastUsedAt` y `activeCount`. `lastUsedAt` es el último refresh o, cuando no hubo refresh, el login. `activeCount` cuenta las sesiones del grupo vigentes y sin revocar al consultar. Las caducadas y revocadas siguen contando como logins mientras se conserven sus filas.
 - `sessions.months` devuelve `{ start, count }` por mes con logins, en orden cronológico. `start` corresponde a la medianoche local del primer día del mes. Sin filas en el rango, las tres listas quedan vacías.
 

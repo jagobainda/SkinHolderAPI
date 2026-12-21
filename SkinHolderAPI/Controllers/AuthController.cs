@@ -27,8 +27,8 @@ public class AuthController(IAuthLogic authLogic, ISessionLogic sessions) : Cont
         if (request.Username.Length is < 1 or > 30)
             return AuthHttp.AuthValidationProblem("username", "El nombre de usuario debe tener entre 1 y 30 caracteres.");
 
-        if (request.Client is not ("web" or "desktop" or "android"))
-            return AuthHttp.AuthValidationProblem("client", "El cliente debe ser web, desktop o android.");
+        if (request.Client is not ("web" or "desktop" or "android" or "cli"))
+            return AuthHttp.AuthValidationProblem("client", "El cliente debe ser web, desktop, android o cli.");
 
         var (tokens, error) = await authLogic.LoginAsync(request, HttpContext.RemoteIp(), HttpContext.SessionUserAgent(), cancellationToken);
         return error is null ? Ok(tokens) : this.AuthProblem(error);

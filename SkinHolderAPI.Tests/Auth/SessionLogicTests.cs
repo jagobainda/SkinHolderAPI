@@ -149,16 +149,20 @@ public class SessionLogicTests
             {
                 ["web"] = new() { IdleDays = 7, AbsoluteDays = 30 },
                 ["desktop"] = new() { IdleDays = 30, AbsoluteDays = 180 },
-                ["android"] = new() { IdleDays = 30, AbsoluteDays = 180 }
+                ["android"] = new() { IdleDays = 30, AbsoluteDays = 180 },
+                ["cli"] = new() { IdleDays = 30, AbsoluteDays = 365 }
             },
             Lockout = new() { FreeAttempts = 5, BaseMinutes = 1, MaxMinutes = 15, ResetHours = 24 }
         };
 
         Assert.True(Valid().IsValid());
 
-        var missingAndroid = Valid();
-        missingAndroid.Clients.Remove("android");
-        Assert.False(missingAndroid.IsValid());
+        foreach (var client in new[] { "web", "desktop", "android", "cli" })
+        {
+            var missingClient = Valid();
+            missingClient.Clients.Remove(client);
+            Assert.False(missingClient.IsValid());
+        }
 
         var invertedDays = Valid();
         invertedDays.Clients["web"] = new() { IdleDays = 10, AbsoluteDays = 7 };
